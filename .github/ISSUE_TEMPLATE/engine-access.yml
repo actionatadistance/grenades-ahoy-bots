@@ -1,0 +1,24 @@
+name: Engine access
+description: Ask for read access to the private game repo so you can build and test a bot.
+title: "Engine access: "
+labels: ["engine-access"]
+body:
+  - type: input
+    id: login
+    attributes:
+      label: GitHub login
+      description: The account to add as a read-only collaborator on actionatadistance/grenades-ahoy.
+    validations:
+      required: true
+  - type: textarea
+    id: plan
+    attributes:
+      label: What do you want to build?
+      description: A line or two about your bot.
+  - type: checkboxes
+    id: rules
+    attributes:
+      label: Rules
+      options:
+        - label: I've read RULES.md and will keep the engine source private.
+          required: true

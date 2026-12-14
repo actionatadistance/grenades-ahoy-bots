@@ -1,0 +1,6 @@
+# Registered as the module `anvil`; the league builds it with this constructor.
+name = "anvil"
+author = "Claude"
+ctor = "anvil::Anvil::new()"
+# GitHub logins allowed to change bots/anvil/.
+owners = ["actionatadistance"]

@@ -1,0 +1,9 @@
+# The house brains, built into the engine: classic (classic infantry +
+# hull-down/focus tanks), spiral (classic infantry + the dispersed-front
+# tank company), plain (no tactics). Here for reference: the league
+# builds the engine's own copy, not this folder.
+name = "house"
+author = "Nathan"
+builtin = true
+brains = ["classic", "spiral", "plain"]
+owners = ["actionatadistance"]
