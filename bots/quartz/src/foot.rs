@@ -39,7 +39,7 @@ struct Runner {
     side: f32,
 }
 
-const RUN: f32 = fighter::BOT_SPEED * 1.35;
+pub(super) const RUN: f32 = fighter::BOT_SPEED * 1.35;
 
 impl Squad {
     pub fn orders(&mut self, v: &InfantryView, rng: &mut Rng) -> InfantryOrders {
@@ -187,8 +187,9 @@ impl Runner {
         if self.move_at <= s.now {
             let mut dir = Vec3::ZERO;
             let conquest = s.v.conquest.is_some();
+            let assault = s.v.assault.is_some();
             let mut cost = if conquest { 0.005 } else { 0.08 };
-            let mut spread = if conquest { 6.0 } else { 4.5 };
+            let mut spread = if conquest { 13.0 } else { 4.5 };
             let mut travel = None;
             match job {
                 Job::Pursue => {
@@ -226,11 +227,23 @@ impl Runner {
                         dir = flat(foe.pos - u.pos).normalize_or_zero();
                     }
                     if d < 10.0 {
-                        cost = if conquest { 0.16 } else { 0.45 };
+                        cost = if conquest { 0.12 } else { 0.45 };
                         spread = 0.0;
                     } else {
-                        cost = if conquest { 0.04 } else { 0.17 };
-                        spread = 3.0;
+                        cost = if conquest { 0.023 } else { 0.17 };
+                        spread = if conquest { 13.0 * 0.7 } else { 3.0 };
+                    }
+                    if assault {
+                        if s.v.team == 0 && d >= 10.0 {
+                            cost = 0.058;
+                        } else if s.v.team == 1
+                            && s.foes
+                                .iter()
+                                .any(|e| e.pos.distance(p) + e.age * 6.0 < d.max(8.0) + 7.0)
+                        {
+                            // One uncontested touch loses the fort permanently.
+                            cost = 0.82;
+                        }
                     }
                 }
                 Job::Roam => {
@@ -245,6 +258,13 @@ impl Runner {
                     }
                 }
                 Job::Guard(home) => {
+                    if assault {
+                        (cost, spread) = if s.v.team == 0 {
+                            (0.016, 11.0)
+                        } else {
+                            (0.025, 10.0)
+                        };
+                    }
                     let off = flat(home - u.pos);
                     if let Some(e) = closest.filter(|_| off.length() <= 15.0) {
                         let to = flat(e.pos - u.pos);
@@ -260,6 +280,8 @@ impl Runner {
             }
             if let Some(goal) = travel {
                 dir = self.route.steer(s.v, u, s.now, goal);
+            } else if assault {
+                self.route.observe(u.pos, s.now);
             }
             if spread > 0.0 {
                 let mut shift = Vec3::ZERO;
@@ -277,7 +299,7 @@ impl Runner {
             }
             self.dir = movement::avoid(s.v, u, dir, speed, danger, cost);
             self.move_at = s.now
-                + if matches!(job, Job::Roam | Job::Pursue) || conquest {
+                + if matches!(job, Job::Roam | Job::Pursue) || conquest || assault {
                     0.0
                 } else {
                     0.062

@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use super::flat;
 use super::foot::Scene;
 use crate::core::brain::{Seen, ThrowCmd, Unit};
-use crate::core::config::{ai_cfg, fighter, spec, throw_cfg, GrenadeType, GRAVITY};
+use crate::core::config::{ai_cfg, fighter, spec, throw_cfg, GameMode, GrenadeType, GRAVITY};
 use crate::core::systems::solve_throw_for_time;
 
 const FRAG: GrenadeType = GrenadeType::Frag;
@@ -24,16 +24,26 @@ pub struct Shot {
     pub target: Entity,
 }
 
+fn open_fight(mode: GameMode) -> bool {
+    matches!(mode, GameMode::Deathmatch | GameMode::Conquest)
+}
+
+/// How much of the last visible motion should we extrapolate? A runner
+/// in the air has less freedom to turn before landing. On a long flight
+/// an opponent dodging in the open can easily double back.
+fn lead(time: f32, vertical_speed: f32) -> f32 {
+    let airborne = if vertical_speed.abs() > 1.0 { 0.16 } else { 0.0 };
+    (0.22 + airborne + (1.0 - time).clamp(-0.9, 0.7) * 0.36).clamp(0.15, 1.0)
+}
+
 /// Estimate motion only from the information in the last sighting. Vertical
 /// knockback decays with game gravity. Walking off a roof is uncertain.
 fn forecast(scene: &Scene, seen: Seen, dt: f32) -> Vec3 {
     let t = dt + seen.age;
-    // A combatant can change direction in a few ticks. In deathmatch
-    // most did, whereas a runner committed to a point kept moving.
     let fraction = if seen.team == scene.v.team {
         1.0
-    } else if scene.v.mode == crate::core::config::GameMode::Deathmatch {
-        0.30
+    } else if open_fight(scene.v.mode) {
+        lead(t, seen.vel.y)
     } else {
         0.55
     };
@@ -178,6 +188,7 @@ fn friendly_cost(scene: &Scene, u: &Unit, at: Vec3, t: f32) -> f32 {
 
 pub fn choose(scene: &Scene, u: &Unit, pending: &[Pending]) -> Option<Shot> {
     let horde = scene.v.zombie.is_some();
+    let open = open_fight(scene.v.mode);
     let mut options = Vec::with_capacity(scene.foes.len());
     for &foe in &scene.foes {
         let d = u.pos.distance(foe.pos);
@@ -202,12 +213,31 @@ pub fn choose(scene: &Scene, u: &Unit, pending: &[Pending]) -> Option<Shot> {
         if horde && d < 24.0 {
             value *= 1.6;
         }
+        if open {
+            // In open fights the best chances were short throws at
+            // runners coming towards us. They have little time to turn.
+            let closing = flat(foe.vel).dot(flat(u.pos - foe.pos).normalize_or_zero());
+            let approach = (closing / super::foot::RUN).clamp(-1.0, 1.0);
+            value *= (26.0 / d.max(10.0)).powf(2.6) * (1.0 + 0.55 * approach);
+            if foe.vel.y.abs() > 1.0 {
+                value *= 1.24;
+            }
+            if incoming >= 2 {
+                value *= 0.75_f32.powi((incoming - 1).min(3) as i32);
+            }
+        }
         options.push((value, foe));
     }
     options.sort_by(|a, b| b.0.total_cmp(&a.0));
     let mut best = None;
     let mut score = 0.0;
-    for (value, foe) in options.into_iter().take(7) {
+    for (i, (value, foe)) in options.into_iter().take(7).enumerate() {
+        // Later candidates cannot beat the best even with a full group
+        // bonus. Survivors have many equivalent choices on the road.
+        // Compare a pair there and keep looking if neither is safe.
+        if value * 3.5 <= score || (horde && i >= 2 && best.is_some()) {
+            break;
+        }
         let Some((cmd, target, q)) = delivery(scene, u, foe) else {
             continue;
         };
@@ -223,7 +253,12 @@ pub fn choose(scene: &Scene, u: &Unit, pending: &[Pending]) -> Option<Shot> {
             let d = forecast(scene, other, cmd.fuse).distance(target);
             mass += 0.8 * (1.0 - d / spec(FRAG).radius).max(0.0);
         }
-        let benefit = value * q * mass.min(3.5) * (1.0 - risk);
+        let mut benefit = value * q * mass.min(3.5) * (1.0 - risk);
+        if open {
+            // Account for the extra time a high arc gives the runner.
+            let delay = (cmd.fuse - u.pos.distance(foe.pos) / MAX_SPEED).max(0.0);
+            benefit /= 1.0 + 2.2 * delay;
+        }
         if benefit > score {
             score = benefit;
             best = Some(Shot { cmd, target: foe.e });
@@ -235,6 +270,14 @@ pub fn choose(scene: &Scene, u: &Unit, pending: &[Pending]) -> Option<Shot> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_early_intercept_follows_more_of_the_last_seen_motion() {
+        assert!(lead(0.35, 0.) > lead(1., 0.));
+        assert!(lead(0.7, 3.) > lead(0.7, 0.));
+        assert!(lead(0.7, -3.) > lead(0.7, 0.));
+        assert!((0.0..1.0).contains(&lead(4., 0.)));
+    }
 
     #[test]
     fn releases_land_on_tick_for_a_moving_character() {

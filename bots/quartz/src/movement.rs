@@ -1,7 +1,7 @@
 //! Route following and short horizon avoidance. The view gives live ball
 //! positions and time remaining, not their speed, kind or owner. Associate
 //! consecutive observations by the countdown and position, then estimate
-//! where it's unsafe to be when the countdown reaches zero.
+//! which areas to avoid when the countdown reaches zero.
 
 use bevy::prelude::*;
 
@@ -9,7 +9,6 @@ use super::{flat, left};
 use crate::core::blocks::BlockStore;
 use crate::core::brain::{InfantryView, Unit};
 use crate::core::config::{fighter, throw_cfg, GRAVITY};
-use crate::core::nav;
 use crate::core::terrain::Terrain;
 
 #[derive(Default)]
@@ -47,15 +46,21 @@ fn blocked(v: &InfantryView, p: Vec3, delta: Vec3) -> bool {
 }
 
 impl Route {
+    /// Track progress even when a fighter veers off the route to guard a
+    /// post. Otherwise returning from a skirmish can look like a long stall.
+    pub fn observe(&mut self, pos: Vec3, now: f32) {
+        if flat(pos - self.anchor).length_squared() > 1.0 {
+            self.anchor = pos;
+            self.moved = now;
+        }
+    }
+
     /// A short direct check handles most open runs. Only request a grid
     /// path at a real obstruction and keep it across course corrections.
     pub fn steer(&mut self, v: &InfantryView, u: &Unit, now: f32, goal: Vec3) -> Vec3 {
         let pos = u.pos;
         let delta = flat(goal - pos);
-        if flat(pos - self.anchor).length_squared() > 1.0 {
-            self.anchor = pos;
-            self.moved = now;
-        }
+        self.observe(pos, now);
         if delta.length_squared() < 0.5 {
             self.moved = now;
             self.corners.clear();
@@ -75,8 +80,7 @@ impl Route {
             self.retry = now + 0.22;
             if delta.length_squared() > 4.0 && (self.stalled(now) || blocked(v, pos, delta)) {
                 self.destination = goal;
-                self.corners = nav::find_path(v.terrain, v.blocks, pos, goal).unwrap_or_default();
-                self.corners.reverse();
+                self.corners = super::path::detour(v.terrain, v.blocks, pos, goal);
                 self.retry = now + 0.95;
             }
         }
@@ -122,6 +126,7 @@ pub fn on_stairs(blocks: &BlockStore, pos: Vec3, route: &[Vec3]) -> Option<Vec3>
 }
 
 pub struct Danger {
+    bounds: Vec4,
     at: Vec3,
     time: f32,
     scale: f32,
@@ -149,8 +154,7 @@ impl Flight {
     }
 
     /// Only spend a tick-by-tick rollout on arcs that appear to end
-    /// below ground or inside a wall. Refresh it from the next sighting
-    /// since rubble and crater rims can change during flight.
+    /// below ground or inside a wall.
     fn rebound(&self, terrain: &Terrain, blocks: &BlockStore, dt: f32, time: f32) -> Vec3 {
         let mut pos = self.origin;
         let mut vel = self.velocity;
@@ -191,29 +195,60 @@ impl Flight {
     }
 }
 
+#[derive(Clone, Copy)]
+struct Landing {
+    at: Vec3,
+    expected: Vec3,
+    reuse: u8,
+}
+
+impl Landing {
+    /// A costly bounce prediction is still useful on the next tick if
+    /// the ball went where we expected. Refresh on any change in course
+    /// and periodically in case a wall or crater changed ahead of it.
+    fn follow(self, p: Vec3) -> Option<(Vec3, u8)> {
+        (self.reuse > 0 && self.expected.distance_squared(p) < 0.002_f32.powi(2))
+            .then(|| (self.at, self.reuse - 1))
+    }
+}
+
+struct Sample {
+    pos: Vec3,
+    fuse: f32,
+    landing: Option<Landing>,
+}
+
 #[derive(Default)]
 pub struct Watch {
-    previous: Vec<(Vec3, f32)>,
+    previous: Vec<Sample>,
+    next: Vec<Sample>,
     pub danger: Vec<Danger>,
 }
 
 impl Watch {
     pub fn update(&mut self, v: &InfantryView) {
         self.danger.clear();
+        self.next.clear();
         let mut start = 0;
         // The engine keeps survivors of the previous tick in the same
         // order, appending new balls. New observations need a second look.
         for &(p, fuse) in &v.grenades {
+            self.next.push(Sample {
+                pos: p,
+                fuse,
+                landing: None,
+            });
             let Some(next) = self.previous[start..]
                 .iter()
-                .position(|&(q, t)| (t - v.dt - fuse).abs() < 0.001 && p.distance_squared(q) < 1.6)
+                .position(|q| (q.fuse - v.dt - fuse).abs() < 0.001 && p.distance_squared(q.pos) < 1.6)
             else {
                 // A new or deflected ball may be unmatched. The next
                 // observation can still belong to an older one.
                 continue;
             };
             start += next;
-            let vel = (p - self.previous[start].0) / v.dt;
+            let prior = &self.previous[start];
+            let vel = (p - prior.pos) / v.dt;
             start += 1;
             let fast = fuse > 2.3 || vel.length_squared() > 38.0 * 38.0;
             if !fast && fuse > 1.35 {
@@ -223,7 +258,6 @@ impl Watch {
             let t = (fuse.min(1.35) / v.dt).ceil() * v.dt;
             let gravity = if fast { GRAVITY * 0.25 } else { GRAVITY };
             let mut end = p + vel * t - Vec3::Y * (gravity * 0.5 * t * (t + v.dt));
-            let ground = v.terrain.height_at(end.x, end.z);
             if fast {
                 // The long countdown doesn't tell us the contact point.
                 // Look for where the trajectory first meets the terrain.
@@ -231,12 +265,7 @@ impl Watch {
                 while s < t {
                     let q = p + vel * s - Vec3::Y * (gravity * 0.5 * s * s);
                     if q.y < v.terrain.height_at(q.x, q.z) + 1.1 || v.blocks.solid_at(q) {
-                        self.danger.push(Danger {
-                            at: q,
-                            time: s,
-                            scale: 2.6,
-                            path: None,
-                        });
+                        self.danger.push(Danger::new(q, s, 2.6, None));
                         break;
                     }
                     s += 0.08;
@@ -246,20 +275,24 @@ impl Watch {
                     origin: p,
                     velocity: vel,
                 };
-                if end.y < ground + 0.15 || v.blocks.solid_at(end) {
-                    end = flight.rebound(v.terrain, v.blocks, v.dt, t);
+                let cache = prior.landing.and_then(|l| l.follow(p));
+                let ground = v.terrain.height_at(end.x, end.z);
+                if cache.is_some() || end.y < ground + 0.15 || v.blocks.solid_at(end) {
+                    let (at, reuse) =
+                        cache.unwrap_or_else(|| (flight.rebound(v.terrain, v.blocks, v.dt, t), 7));
+                    self.next.last_mut().unwrap().landing = Some(Landing {
+                        at,
+                        reuse,
+                        expected: flight.at(v.dt, v.dt),
+                    });
+                    end = at;
                 } else {
                     end.y = end.y.max(ground + 0.2);
                 }
-                self.danger.push(Danger {
-                    at: end,
-                    time: t,
-                    scale: 1.0,
-                    path: Some(flight),
-                });
+                self.danger.push(Danger::new(end, t, 1.0, Some(flight)));
             }
         }
-        self.previous.clone_from(&v.grenades);
+        std::mem::swap(&mut self.previous, &mut self.next);
     }
 }
 
@@ -267,7 +300,32 @@ impl Watch {
 const CLEARANCE: f32 = 0.42;
 
 impl Danger {
+    /// Share one conservative bound across the squad. Include the entire
+    /// horizontal crossing as well as the landing after a possible bounce.
+    fn new(at: Vec3, time: f32, scale: f32, path: Option<Flight>) -> Self {
+        let run = fighter::BOT_SPEED * crate::core::config::zombie::SPEED_MUL * time;
+        let extent = |p: Vec3| Vec4::new(p.x, p.z, -p.x, -p.z);
+        let mut bounds = extent(at) + Vec4::splat((7.0 + CLEARANCE) * scale.sqrt());
+        if let Some(f) = path {
+            let pass = extent(f.origin).max(extent(f.origin + f.velocity * time));
+            bounds = bounds.max(pass + Vec4::splat(3.0));
+        }
+        Self {
+            at,
+            time,
+            scale,
+            path,
+            bounds: bounds + Vec4::splat(run + 0.01),
+        }
+    }
+
     fn nearby(&self, chest: Vec3, speed: f32) -> bool {
+        if Vec4::new(chest.x, chest.z, -chest.x, -chest.z)
+            .cmpgt(self.bounds)
+            .any()
+        {
+            return false;
+        }
         if self.at.distance_squared(chest) < ((7.0 + CLEARANCE) * self.scale.sqrt() + speed * self.time).powi(2)
         {
             return true;
@@ -328,23 +386,30 @@ pub fn avoid(v: &InfantryView, u: &Unit, dir: Vec3, speed: f32, hazards: &[Dange
     } else {
         fighter::ACCEL_AIR
     };
-    let rate = |heading: Vec3| {
+    let rate = |heading: Vec3, limit: f32| {
         let want = heading * speed;
         let mut score = 0.0;
         for b in &nearby {
             score += b.risk(chest, drift, want, accel, v.dt);
+            if score > limit {
+                break;
+            }
         }
         score
     };
     let mut best = dir;
-    let mut price = rate(dir);
+    let mut price = rate(dir, f32::INFINITY);
     if price < 0.005 {
         return dir;
     }
     let ahead = dir.normalize_or(Vec3::X);
     let across = left(ahead);
     let mut compare = |cand: Vec3| {
-        let test = rate(cand) + cost * 0.65 * (1.0 - dir.dot(cand));
+        let penalty = cost * 0.65 * (1.0 - dir.dot(cand));
+        if penalty >= price {
+            return;
+        }
+        let test = rate(cand, price) + penalty;
         if test < price && !wall(v, u.pos + cand * 1.6) {
             price = test;
             best = cand;
@@ -379,6 +444,45 @@ mod tests {
     use crate::core::blocks::BlockMat;
 
     #[test]
+    fn predicted_landings_expire_and_never_survive_a_deflection() {
+        let forecast = Landing {
+            at: Vec3::Z * 7.,
+            expected: Vec3::X,
+            reuse: 1,
+        };
+        assert_eq!(forecast.follow(Vec3::X), Some((forecast.at, 0)));
+        assert_eq!(forecast.follow(Vec3::X * 1.03), None);
+        assert_eq!(Landing { reuse: 0, ..forecast }.follow(Vec3::X), None);
+    }
+
+    #[test]
+    fn a_fast_runner_can_reach_either_end_of_a_bouncing_flight() {
+        let speed = fighter::BOT_SPEED * crate::core::config::zombie::SPEED_MUL;
+        let flight = Flight {
+            origin: Vec3::new(4., 2., -2.),
+            velocity: -Vec3::X * 30.,
+        };
+        let landing = Vec3::new(5., 1., 6.);
+        let danger = Danger::new(landing, 1., 1., Some(flight));
+        for axis in [Vec3::X, Vec3::Z, Vec3::NEG_X, Vec3::NEG_Z] {
+            assert!(danger.nearby(landing + axis * (speed + 7.), speed));
+        }
+        assert!(danger.nearby(flight.origin + flight.velocity - Vec3::X * (speed + 2.), speed));
+        assert!(!danger.nearby(landing + Vec3::Z * 30., speed));
+    }
+
+    #[test]
+    fn progress_at_a_guard_post_resets_the_stall_clock() {
+        let mut route = Route::default();
+        route.observe(Vec3::X * 10., 0.0);
+        assert!(route.stalled(0.8));
+        route.observe(Vec3::X * 12., 1.0);
+        assert!(!route.stalled(1.4));
+        route.observe(Vec3::X * 12.15, 1.5);
+        assert!(route.stalled(1.7));
+    }
+
+    #[test]
     fn the_middle_of_a_flight_can_be_more_dangerous_than_the_endpoint() {
         let dt = 1. / 60.;
         let chest = Vec3::Y * 0.9;
@@ -387,12 +491,7 @@ mod tests {
             origin: chest - Vec3::X * 15.,
             velocity: Vec3::X * 30. + Vec3::Y * (GRAVITY * 0.5 * (pass + dt)),
         };
-        let crossing = Danger {
-            at: flight.at(1.10, dt),
-            time: 1.10,
-            scale: 1.,
-            path: Some(flight),
-        };
+        let crossing = Danger::new(flight.at(1.10, dt), 1.10, 1., Some(flight));
         assert!(crossing.at.distance(chest) > 15.);
         assert!(crossing.nearby(chest, 7.));
         let risk = |wish| crossing.risk(chest, Vec3::ZERO, wish, fighter::ACCEL_GROUND, dt);

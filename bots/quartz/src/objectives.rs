@@ -5,11 +5,11 @@
 use bevy::prelude::*;
 use std::collections::BTreeMap;
 
-use super::foot::Scene;
+use super::foot::{Scene, RUN};
 use super::{flat, left};
-use crate::core::brain::{Aim, HullCmd, Unit};
+use crate::core::brain::{Aim, HullCmd, Seen, Unit};
 use crate::core::config::{emplacement, tank, GameMode};
-use crate::core::plugin::ConquestState;
+use crate::core::plugin::{CapPoint, ConquestState};
 
 #[derive(Copy, Clone, Default)]
 pub enum Job {
@@ -72,56 +72,10 @@ pub fn assign(s: &Scene, jobs: &mut Jobs) {
         let f = a.front.min(a.flags.len() - 1);
         let p = a.flags[f].0;
         let axis = flat(p - a.flags[f.saturating_sub(1)].0).normalize_or(Vec3::X);
-        let side = left(axis);
-        if v.team == 1 && n >= 4 {
-            // Avoid changing a crew mid-climb. The route belongs to the
-            // emplacement, not to the unit which happens to be closest.
-            for (index, emp) in v
-                .emplacements
-                .0
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| e.alive && e.pos.distance(p) < 38.0)
-                .take(n / 4)
-            {
-                let cost = |u: &Unit| {
-                    if emp.occupant == Some(u.e) {
-                        return -1000.0;
-                    }
-                    let assigned = matches!(jobs.get(&u.e), Some(Job::Crew(i)) if *i==index);
-                    u.pos.distance(emp.route.first().copied().unwrap_or(emp.pos))
-                        - if assigned { 50.0 } else { 0.0 }
-                };
-                if let Some((idx, _)) = men
-                    .iter()
-                    .enumerate()
-                    .min_by(|(_, a), (_, b)| cost(a).total_cmp(&cost(b)))
-                {
-                    next.insert(men.remove(idx).e, Job::Crew(index));
-                }
-            }
-        }
-        men.sort_by(|a, b| a.pos.distance_squared(p).total_cmp(&b.pos.distance_squared(p)));
-        let runners = if v.team == 0 {
-            men.len().div_ceil(3)
+        if v.team == 0 {
+            advance(&mut men, p, axis, &mut next);
         } else {
-            men.len().div_ceil(16)
-        };
-        for u in men.drain(..runners) {
-            next.insert(u.e, Job::Take(p));
-        }
-        men.sort_by(|a, b| a.pos.dot(side).total_cmp(&b.pos.dot(side)));
-        let count = men.len();
-        for (i, u) in men.iter().enumerate() {
-            let lane = (i as f32 + 0.5) / count as f32 - 0.5;
-            let (at, width) = if v.team == 1 {
-                (-(12.0 + 15.0 * (i % 3) as f32), 74.0)
-            } else {
-                // Enter on both sides of the road. Once through the fort
-                // the other half of the squad can already be moving on.
-                (if i % 2 == 0 { 12.0 } else { -7.0 }, 54.0)
-            };
-            next.insert(u.e, Job::Guard(p + side * (width * lane) + axis * at));
+            defend(s, &mut men, p, axis, jobs, &mut next);
         }
     } else if v.mode == GameMode::Deathmatch {
         for u in men {
@@ -131,70 +85,215 @@ pub fn assign(s: &Scene, jobs: &mut Jobs) {
     *jobs = next;
 }
 
-/// A point earns both score and revives. Buy the first visit cheaply,
-/// then price each extra visit according to the contest there. Give a
-/// unit already on the way a travel credit so it finishes the trip.
-fn conquest(s: &Scene, c: &ConquestState, men: &[&Unit], old: &Jobs, next: &mut Jobs) {
-    let mut visits = vec![0usize; c.points.len()];
-    let team = s.v.team;
-    let mut bids = Vec::new();
-    for (j, p) in c.points.iter().enumerate() {
-        let pressure: f32 = s
-            .foes
-            .iter()
-            .map(|e| (1.25 - e.pos.distance(p.pos) / 54.0).clamp(0.0, 1.0) * (1.0 - e.age / 9.0))
-            .sum();
-        let ours = p.owner == Some(team);
-        let priority = if ours {
-            -18.0
-        } else if p.owner.is_none() {
-            32.0
+/// Give the centre lane to fighters already close enough for a dash.
+/// Behind them the road used to funnel the entire wave through one gap.
+/// Set a wider series of waypoints on the crossing and close in at the fort.
+fn advance(men: &mut Vec<&Unit>, flag: Vec3, axis: Vec3, next: &mut Jobs) {
+    let side = left(axis);
+    men.sort_by(|a, b| {
+        a.pos
+            .distance_squared(flag)
+            .total_cmp(&b.pos.distance_squared(flag))
+    });
+    let near = men.iter().take_while(|u| u.pos.distance(flag) < 33.0).count();
+    let runners = men.len().div_ceil(6).min(near);
+    for u in men.drain(..runners) {
+        next.insert(u.e, Job::Take(flag));
+    }
+    men.sort_by(|a, b| a.pos.dot(side).total_cmp(&b.pos.dot(side)));
+    for (i, u) in men.iter().enumerate() {
+        let lane = (i as f32 + 0.5) / men.len() as f32 - 0.5;
+        let remaining = (flag - u.pos).dot(axis);
+        let width = 88.0 + 40.0 * ((remaining - 18.0) / 26.0).clamp(0., 1.);
+        let depth = if remaining > 32.0 {
+            (remaining - 27.0).min(66.0)
+        } else if i % 3 == 0 {
+            -16.0
         } else {
-            19.0
+            16.0
         };
-        for u in men {
-            let stay = matches!(old.get(&u.e), Some(Job::Take(q) | Job::Guard(q)) if q.distance(p.pos)<21.0);
-            let d = flat(u.pos - p.pos).length();
-            let cost = d - priority - if stay { 20.0 } else { 0.0 };
-            bids.push((cost, u.e, j, pressure, ours));
+        next.insert(u.e, Job::Guard(flag + side * width * lane - axis * depth));
+    }
+}
+
+fn defend(s: &Scene, men: &mut Vec<&Unit>, p: Vec3, axis: Vec3, jobs: &Jobs, next: &mut Jobs) {
+    let v = s.v;
+    let n = men.len();
+    let side = left(axis);
+    if n >= 4 {
+        // Avoid changing a crew mid-climb. The route belongs to the
+        // emplacement, not to the unit which happens to be closest.
+        for (index, emp) in v
+            .emplacements
+            .0
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| {
+                // A crew still seated one fort back can cover the road.
+                let range = e.pos.distance(p);
+                e.alive && (range < 38.0 || (e.occupant.is_some() && range < 131.0))
+            })
+            .take(n / 4)
+        {
+            let cost = |u: &Unit| {
+                if emp.occupant == Some(u.e) {
+                    return -1000.0;
+                }
+                let assigned = matches!(jobs.get(&u.e), Some(Job::Crew(i)) if *i==index);
+                u.pos.distance(emp.route.first().copied().unwrap_or(emp.pos))
+                    - if assigned { 50.0 } else { 0.0 }
+            };
+            if let Some((idx, _)) = men
+                .iter()
+                .enumerate()
+                .min_by(|(_, a), (_, b)| cost(a).total_cmp(&cost(b)))
+            {
+                next.insert(men.remove(idx).e, Job::Crew(index));
+            }
         }
     }
+    // Keep a few replacements close. In the replay a single runner
+    // took the flag while nearly the whole defence was still alive.
+    men.sort_by(|a, b| a.pos.distance_squared(p).total_cmp(&b.pos.distance_squared(p)));
+    let urgent = s.foes.iter().any(|e| flat(e.pos - p).length() + 6. * e.age < 14.);
+    let runners = (men.len().div_ceil(14) + usize::from(urgent)).min(men.len());
+    for (i, u) in men.drain(..runners).enumerate() {
+        let shift = if i == 0 {
+            0.0
+        } else if i % 2 == 1 {
+            0.8
+        } else {
+            -0.8
+        };
+        next.insert(u.e, Job::Take(p + side * shift));
+    }
+    let reserves = [(0., 9.), (8., 3.), (-8., 4.)];
+    for (u, (across, back)) in men.drain(..reserves.len().min(men.len())).zip(reserves) {
+        next.insert(u.e, Job::Guard(p + side * across + axis * back));
+    }
+    men.sort_by(|a, b| a.pos.dot(side).total_cmp(&b.pos.dot(side)));
+    for (i, u) in men.iter().enumerate() {
+        let lane = (i as f32 + 0.5) / men.len() as f32 - 0.5;
+        let depth = -(17.0 + 15.0 * (i % 3) as f32);
+        next.insert(u.e, Job::Guard(p + side * (82.0 * lane) + axis * depth));
+    }
+}
+
+/// The same point can need a runner, a pair of guards, or nobody.
+/// Look a short distance down the attackers' paths. An old sighting
+/// near a flag should lose its pull once we stop seeing movement there.
+struct Point {
+    pos: Vec3,
+    ours: bool,
+    neutral: bool,
+    nearest: f32,
+    pressure: f32,
+    approach: Vec3,
+    assigned: usize,
+}
+
+impl Point {
+    fn assess(flag: &CapPoint, team: u8, foes: &[Seen]) -> Self {
+        let mut nearest = f32::INFINITY;
+        let mut pressure = 0.0;
+        let mut approach = Vec3::ZERO;
+        for e in foes {
+            let offset = flat(e.pos - flag.pos);
+            let soon = offset + flat(e.vel).clamp_length_max(RUN) * (1.45 + e.age.min(0.7));
+            let distance = offset.length().min(soon.length()) + 7.0 * e.age;
+            nearest = nearest.min(distance);
+            let weight = (1.25 - distance / 52.0).clamp(0.0, 1.0);
+            pressure += weight;
+            approach += offset.normalize_or_zero() * weight;
+        }
+        Self {
+            pos: flag.pos,
+            ours: flag.owner == Some(team),
+            neutral: flag.owner.is_none(),
+            nearest,
+            pressure,
+            approach: approach.normalize_or_zero(),
+            assigned: 0,
+        }
+    }
+
+    /// Express the priority of the next assignment in metres of travel.
+    /// In particular, a group revived on a safe point can afford a whole
+    /// street crossing to help elsewhere.
+    fn price(&self) -> f32 {
+        let n = self.assigned as f32;
+        if self.ours {
+            let base = if self.pressure < 0.3 {
+                120.0
+            } else {
+                15.0 * (self.nearest / 24.0).min(2.0)
+            };
+            base + (n - self.pressure).max(-0.8) * 28.0
+        } else if self.assigned == 0 {
+            let priority = if self.neutral { 106.0 } else { 77.0 };
+            6.0 * self.pressure.min(3.0) - priority
+        } else {
+            n * 28.0 - 17.0 - 14.0 * self.pressure.min(n + 1.0)
+        }
+    }
+
+    fn receive(&mut self, from: Vec3) -> Job {
+        let n = self.assigned;
+        self.assigned += 1;
+        let touch = if self.ours {
+            n == 0 && self.nearest < 13.0
+        } else {
+            n == 0 || (n == 1 && self.pressure > 0.15)
+        };
+        if touch {
+            return Job::Take(self.pos);
+        }
+        // Spread the rest around the likely approach. A second wave
+        // should be able to reach the point even if the first falls.
+        let front = self
+            .approach
+            .try_normalize()
+            .unwrap_or_else(|| flat(self.pos - from).normalize_or(Vec3::Z));
+        let offset = match n % 5 {
+            0 => front,
+            1 => left(front),
+            2 => -left(front),
+            3 => -front,
+            _ => Vec3::ZERO,
+        };
+        Job::Guard(self.pos + offset * 19.0)
+    }
+}
+
+fn conquest(s: &Scene, c: &ConquestState, men: &[&Unit], old: &Jobs, next: &mut Jobs) {
+    let mut points: Vec<_> = c
+        .points
+        .iter()
+        .map(|p| Point::assess(p, s.v.team, &s.foes))
+        .collect();
     while next.len() < men.len() {
         let mut best = None;
-        let mut min = f32::INFINITY;
-        for &(base, e, j, pressure, ours) in &bids {
-            if next.contains_key(&e) {
-                continue;
-            }
-            let k = visits[j] as f32;
-            let penalty = if k == 0.0 {
-                if ours {
-                    15.0 - 24.0 * pressure.min(3.0)
-                } else {
-                    -48.0
+        let mut low = f32::INFINITY;
+        for (j, p) in points.iter().enumerate() {
+            let price = p.price();
+            for u in men {
+                if next.contains_key(&u.e) {
+                    continue;
                 }
-            } else if ours && pressure < 0.2 {
-                125.0 + 51.0 * k
-            } else {
-                30.0 * k - 24.0 * pressure.min(k + 1.0)
-            };
-            let score = base + penalty;
-            if score < min {
-                min = score;
-                best = Some((e, j, ours));
+                let keep = match old.get(&u.e) {
+                    Some(Job::Take(q)) if q.distance(p.pos) < 3.0 && p.assigned == 0 => 22.0,
+                    Some(Job::Guard(q)) if q.distance(p.pos) < 33.0 => 9.0,
+                    _ => 0.0,
+                };
+                let score = flat(p.pos - u.pos).length() + price - keep;
+                if score < low {
+                    low = score;
+                    best = Some((j, u));
+                }
             }
         }
-        let Some((e, j, ours)) = best else { break };
-        let k = visits[j];
-        visits[j] += 1;
-        let p = c.points[j].pos;
-        let job = if k == 0 || (!ours && k == 1) {
-            Job::Take(p)
-        } else {
-            let angle = (k % 4) as f32 * std::f32::consts::FRAC_PI_2;
-            Job::Guard(p + Vec3::new(angle.cos(), 0.0, angle.sin()) * 13.0)
-        };
-        next.insert(e, job);
+        let Some((j, u)) = best else { break };
+        next.insert(u.e, points[j].receive(u.pos));
     }
 }
 
@@ -272,4 +371,90 @@ pub fn support(s: &Scene) -> Vec<(Entity, HullCmd)> {
             )
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::entities::Fighter;
+
+    #[test]
+    fn attackers_open_both_flanks_before_sending_the_closest_runners() {
+        let mut squad: Vec<_> = (1..=12)
+            .map(|i| Unit {
+                e: Entity::from_raw(i),
+                pos: Vec3::new(-88., 0., i as f32 - 6.5),
+                body: Fighter::new("runner", 0),
+                zombie: false,
+            })
+            .collect();
+        let assign = |units: &[Unit]| {
+            let mut jobs = Jobs::new();
+            let mut men: Vec<_> = units.iter().collect();
+            advance(&mut men, Vec3::ZERO, Vec3::X, &mut jobs);
+            jobs
+        };
+        let jobs = assign(&squad);
+        assert_eq!(jobs.len(), squad.len());
+        assert!(jobs
+            .values()
+            .all(|j| matches!(j,Job::Guard(p) if p.x > -88. && p.x < 0.)));
+        assert!(matches!(jobs[&squad[0].e],Job::Guard(p) if p.z < -45.));
+        assert!(matches!(jobs[&squad[11].e],Job::Guard(p) if p.z > 45.));
+        squad[3].pos = Vec3::X * -15.;
+        squad[4].pos = Vec3::X * -5.;
+        squad[5].pos = Vec3::X * -25.;
+        let jobs = assign(&squad);
+        assert!(matches!(jobs[&squad[3].e], Job::Take(_)));
+        assert!(matches!(jobs[&squad[4].e], Job::Take(_)));
+        assert!(matches!(jobs[&squad[5].e], Job::Guard(_)));
+    }
+
+    fn sighting(x: f32, vx: f32, age: f32) -> Seen {
+        Seen {
+            e: Entity::from_raw(10),
+            team: 1,
+            alive: true,
+            pos: Vec3::X * x,
+            vel: Vec3::X * vx,
+            age,
+        }
+    }
+
+    #[test]
+    fn defenders_close_on_an_approaching_runner_then_release_the_post() {
+        let ours = CapPoint {
+            pos: Vec3::ZERO,
+            owner: Some(0),
+            revive_timer: 2.0,
+        };
+        let approach = sighting(20., -7., 0.);
+        let mut live = Point::assess(&ours, 0, &[approach]);
+        let mut past = Point::assess(&ours, 0, &[sighting(20., -7., 3.)]);
+        assert!(live.price() < past.price());
+        assert!(matches!(live.receive(Vec3::Z), Job::Take(p) if p==ours.pos));
+        assert!(matches!(live.receive(Vec3::Z), Job::Guard(_)));
+        assert!(matches!(past.receive(Vec3::Z), Job::Guard(_)));
+        assert!(matches!(
+            Point::assess(&ours, 0, &[sighting(20., 7., 0.)]).receive(Vec3::Z),
+            Job::Guard(_)
+        ));
+    }
+
+    #[test]
+    fn one_runner_takes_an_open_point_and_two_challenge_a_guard() {
+        let theirs = CapPoint {
+            pos: Vec3::ZERO,
+            owner: Some(1),
+            revive_timer: 2.,
+        };
+        let mut empty = Point::assess(&theirs, 0, &[]);
+        let mut defended = Point::assess(&theirs, 0, &[sighting(-5., 0., 0.)]);
+        for p in [&mut empty, &mut defended] {
+            assert!(matches!(p.receive(Vec3::Z), Job::Take(_)));
+        }
+        assert!(matches!(empty.receive(Vec3::Z), Job::Guard(_)));
+        assert!(matches!(defended.receive(Vec3::Z), Job::Take(_)));
+        assert!(matches!(defended.receive(Vec3::Z),Job::Guard(p) if p.distance(theirs.pos)>15.));
+    }
 }

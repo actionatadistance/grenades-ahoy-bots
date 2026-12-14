@@ -10,6 +10,7 @@ mod combat;
 mod foot;
 mod movement;
 mod objectives;
+mod path;
 mod tanks;
 
 #[cfg(test)]
