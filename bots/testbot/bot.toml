@@ -1,0 +1,4 @@
+name = "testbot"
+author = "judge (pipeline test)"
+ctor = "testbot::TestBot::new()"
+owners = ["actionatadistance"]
