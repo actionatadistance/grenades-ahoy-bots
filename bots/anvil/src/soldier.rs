@@ -171,6 +171,16 @@ fn way(terrain: &Terrain, blocks: &BlockStore, pos: Vec3, t: Vec3, team: u8) -> 
     }
 }
 
+/// Late in the hill-holder's reinforcement cycle (`K_LATE` s or less to
+/// his next wave; 0: always): the contender knobs (`K_ATT_*`) apply only
+/// then. Against quartz's hill 40% of our takes came in the last 2s of
+/// its 8s cycle, when its screen was thinnest (7.2 alive after the wave,
+/// 4.2 before the next).
+fn late(team: u8, wave_timer: f32) -> bool {
+    let l = super::knob(team, "K_LATE", 0.0);
+    l <= 0.0 || wave_timer < l
+}
+
 fn man_trace() -> bool {
     static T: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *T.get_or_init(|| std::env::var("ANVIL_MAN_TRACE").is_ok())
@@ -639,6 +649,7 @@ pub fn think(
         // 1140/53, `DASH_R` 10 1427, `ARM_OBJ` 2/6 2219/1702, `K_FLANK`
         // 979.)
         let holding = view.koth.is_some_and(|k| k.owner == Some(view.team)) && matches!(order, Order::Hold { .. });
+        let contender = view.koth.is_some_and(|k| k.winner.is_none() && k.owner.is_some_and(|o| o != view.team) && late(view.team, k.wave_timer));
         let dodge_mode = if holding { super::knob(view.team, "K_HOLD_DODGE", 2.0) } else { super::knob(view.team, "DODGE", 2.0) };
         // A diver on (or a step from) the flag he's taking holds it
         // (`DODGE_HOLD_R`): the touch is the point, and a dodge off it
@@ -684,7 +695,7 @@ pub fn think(
         // none of theirs inside the touch circle, and on the KOTH siege
         // trace the holder's flag stood uncovered for seconds while our
         // nearest divers dodged 12-14m out.
-        let dash_r = super::knob(view.team, "DASH_R", 0.0);
+        let dash_r = if contender { super::knob(view.team, "K_ATT_DASH", 0.0) } else { super::knob(view.team, "DASH_R", 0.0) };
         let on_flag = on_flag
             || matches!(order, Order::Push { to, dive: true } if Vec2::new(to.x - pos.x, to.z - pos.z).length() < dash_r
                 && objectives.iter().any(|o| Vec2::new(o.x - to.x, o.z - to.z).length() < 3.0)
@@ -702,7 +713,13 @@ pub fn think(
             // a right angle, double for standing): on the KOTH race trace
             // the leaders stood still in the last 20m to let bursts go off
             // ahead, and the other side walked in.
-            let deviate = if matches!(order, Order::Push { dive: true, .. }) { super::knob(view.team, "DODGE_DEV", 0.0) } else { 0.0 };
+            let deviate = if !matches!(order, Order::Push { dive: true, .. }) {
+                0.0
+            } else if contender {
+                super::knob(view.team, "K_ATT_DEV", 0.0)
+            } else {
+                super::knob(view.team, "DODGE_DEV", 0.0)
+            };
             // (`EVADE_STAND`: standing still as a way out — on the conquest
             // trace it parked divers 20m short of the centre point while
             // the other side walked onto it; without, conquest vs quartz
@@ -720,7 +737,10 @@ pub fn think(
             // what falls on it — on the KOTH hill the posted men's care
             // cost hold 1503 -> 476.
             let posted = matches!(order, Order::Hold { .. }) && super::knob(view.team, "TOUCH_POSTS", 0.0) <= 0.0;
-            let touch = if posted { 0.0 } else { super::knob(view.team, "TOUCH", 1.0) * (f.max_hp - f.hp).clamp(0.0, fcfg::REGEN_RATE * fcfg::REGEN_DELAY) };
+            // (`K_ATT_TOUCH`: a man attacking a hill the other side holds —
+            // his death costs the walk in from the map edge, and no score.)
+            let touch_k = if contender { super::knob(view.team, "K_ATT_TOUCH", 1.0) } else { super::knob(view.team, "TOUCH", 1.0) };
+            let touch = if posted { 0.0 } else { touch_k * (f.max_hp - f.hp).clamp(0.0, fcfg::REGEN_RATE * fcfg::REGEN_DELAY) };
             if let Some((dir, speed)) = evade(pos, f.vel, f.wish_dir * f.wish_speed, nades, &others, clock, view.dt, blocks, deviate, stand, touch, tether) {
                 f.wish_dir = dir;
                 f.wish_speed = speed;
@@ -1368,7 +1388,17 @@ fn decide(
     // flag within 8s. Off: hold vs quartz 3204 -> 2338 over 32 games —
     // a cheap death still opens the ring.)
     let holder = koth.is_some_and(|k| k.owner == Some(f.team));
-    let (name, default) = if attacker { ("AS_FEAR", 0.0) } else if holder { ("K_HOLD_FEAR", 1.0) } else { ("FEAR", 1.0) };
+    // (`K_ATT_FEAR`: a man attacking a hill the other side holds.)
+    let contender = koth.is_some_and(|k| k.winner.is_none() && k.owner.is_some_and(|o| o != f.team) && late(f.team, k.wave_timer));
+    let (name, default) = if attacker {
+        ("AS_FEAR", 0.0)
+    } else if holder {
+        ("K_HOLD_FEAR", 1.0)
+    } else if contender {
+        ("K_ATT_FEAR", 1.0)
+    } else {
+        ("FEAR", 1.0)
+    };
     let fear = super::knob(f.team, name, default) > 0.0 || super::knob(f.team, "DODGE", 1.0) <= 0.0;
     // (Nor does a man on an objective's touch circle, `POST_LEASH`.)
     let objective_at = |at: Vec3| {
@@ -1379,7 +1409,11 @@ fn decide(
             .any(|o| Vec2::new(o.x - at.x, o.z - at.z).length() < 3.0)
     };
     let leash = super::knob(f.team, "POST_LEASH", 3.0);
-    let leashed = matches!(order, Order::Hold { at } if Vec2::new(at.x - pos.x, at.z - pos.z).length() < leash && objective_at(at));
+    // (`POST_FEAR_R` m: how far off his post he's still exempt. On the
+    // KOTH hold trace a blast put the sentry 3.5m out, past the leash,
+    // and the next lob hopped him 12m from the flag.)
+    let fear_r = super::knob(f.team, "POST_FEAR_R", leash).max(leash);
+    let leashed = matches!(order, Order::Hold { at } if Vec2::new(at.x - pos.x, at.z - pos.z).length() < fear_r && objective_at(at));
     let mut dd = if bot.manning || gunning || diving || leashed || !fear { 0.0 } else { ai_cfg::FEAR_RADIUS * courage };
     for (gp, fuse) in dangers {
         if *fuse > ai_cfg::FEAR_FUSE {

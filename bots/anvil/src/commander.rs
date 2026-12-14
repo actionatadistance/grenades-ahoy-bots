@@ -43,7 +43,11 @@ pub fn koth(b: &Board, rng: &mut Rng) -> Vec<(Entity, Order)> {
     let mut out = Vec::new();
     // Where the enemy comes from: the mean bearing of what we've seen.
     let threat = b.enemies.iter().fold(Vec2::ZERO, |a, e| a + Vec2::new(e.pos.x - fp.x, e.pos.z - fp.z).normalize_or_zero());
-    let threat_ang = (threat.length() > 0.3).then(|| threat.y.atan2(threat.x));
+    // (`K_EDGE`: with nobody of his in the picture, his map edge — the
+    // engine respawns the side off the hill at its own edge, blue -x and
+    // red +x — is where he comes from.)
+    let edge = (knob(b.team, "K_EDGE", 0.0) > 0.0).then(|| if b.team == 0 { 0.0 } else { std::f32::consts::PI });
+    let threat_ang = (threat.length() > 0.3).then(|| threat.y.atan2(threat.x)).or(edge);
     let var = std::env::var("ANVIL_KOTH").unwrap_or_default();
     if k.owner == Some(b.team) && var.contains("house-own") {
         let n = men.len();
@@ -130,6 +134,10 @@ pub fn koth(b: &Board, rng: &mut Rng) -> Vec<(Entity, Order)> {
             return out;
         }
         let dyn_k = knob(b.team, "K_DYN", 0.0);
+        // (`K_ARC`: the ring's span, in half-turns. Holding, the
+        // sparring partner kept ~90% of its screen on the attack's half
+        // of the hill; ours, spread over 1.3, 58-78%.)
+        let arc = knob(b.team, "K_ARC", 1.3);
         let near_threat = b.enemies.iter().map(|e| flat(e.pos, fp)).fold(f32::INFINITY, f32::min);
         let ring_scale = if dyn_k > 0.0 { (near_threat * dyn_k / knob(b.team, "K_R1", 18.0)).clamp(0.45, 1.0) } else { 1.0 };
         let n = men.len();
@@ -138,7 +146,7 @@ pub fn koth(b: &Board, rng: &mut Rng) -> Vec<(Entity, Order)> {
             // no picture), two ranks.
             let f = (i as f32 + 0.5) / n.max(1) as f32;
             let ang = match threat_ang {
-                Some(t) => t + (f - 0.5) * std::f32::consts::PI * 1.3,
+                Some(t) => t + (f - 0.5) * std::f32::consts::PI * arc,
                 None => f * std::f32::consts::TAU,
             };
             // Out where the attack comes from (18m and 30m): with a sentry
