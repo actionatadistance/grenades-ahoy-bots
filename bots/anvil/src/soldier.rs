@@ -539,8 +539,13 @@ pub fn think(
             if *heal {
                 // Back off to `SAFE` from every fresh enemy (a grenade from
                 // there gives time to run) and hold there, the arm still
-                // throwing; never farther than that.
-                let safe = super::knob(view.team, "SAFE", 35.0);
+                // throwing; never farther than that. (45: once a man went
+                // back in at 65 the shorter heal paid for a longer walk —
+                // TDM vs quartz, 16 seeds both ways a set, 35 -> 42/48/45:
+                // 16-14-2 -> 20-11-1 / 18-13-1 (seeds 25000), 15-16-1 ->
+                // 17-15 / 17-14-1 (26000), 14-18 -> 17-12-3 (27000); 28
+                // 7-24-1, 55 10-22.)
+                let safe = super::knob(view.team, "SAFE", 45.0);
                 let threat: Vec<Vec3> = foes
                     .iter()
                     .filter(|e| e.alive && e.age < 4.0 && Vec2::new(e.pos.x - pos.x, e.pos.z - pos.z).length() < safe.min(60.0))
