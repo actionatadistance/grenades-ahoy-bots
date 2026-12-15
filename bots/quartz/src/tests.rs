@@ -7,9 +7,31 @@ use crate::core::{
     config::{ai_cfg, fighter, spec, tank, throw_cfg, GameMode, GrenadeType},
     entities::Fighter,
     forest::Forest,
-    plugin::{Emplacements, Perches, SpawnPoints, Stations, Stats, ZombieState},
+    plugin::{Emplacement, Emplacements, Perches, SpawnPoints, Stations, Stats, ZombieState},
     terrain::Terrain,
 };
+
+#[test]
+fn the_gunner_must_clear_the_other_seat_before_firing() {
+    let who = Entity::from_raw(12);
+    let seat = |pos, occupant| Emplacement {
+        pos,
+        route: Vec::new(),
+        face: Vec3::Z,
+        aim: Vec3::Z,
+        occupant,
+        cooldown: 0.0,
+        alive: true,
+    };
+    let mut seats = [seat(Vec3::ZERO, Some(who)), seat(Vec3::X * 2.8, None)];
+    // An empty neighbouring post may take the gunner on the same tick.
+    assert!(!foot::alone_at_mount(&seats, 0, who, Vec3::X * 1.4 + Vec3::Y));
+    assert!(foot::alone_at_mount(&seats, 0, who, Vec3::Y));
+    seats[1].occupant = Some(who);
+    assert!(!foot::alone_at_mount(&seats, 0, who, Vec3::Y));
+    seats[1].alive = false;
+    assert!(foot::alone_at_mount(&seats, 0, who, Vec3::Y));
+}
 
 #[test]
 fn infantry_orders_use_only_living_units_and_ready_arms() {

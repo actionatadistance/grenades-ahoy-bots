@@ -8,6 +8,7 @@ use super::{
 };
 use crate::core::brain::{FighterCmd, InfantryOrders, InfantryView, Seen, Unit};
 use crate::core::config::{fighter, zombie, GameMode};
+use crate::core::plugin::Emplacement;
 use crate::core::rng::Rng;
 
 pub struct Scene<'a> {
@@ -126,7 +127,12 @@ impl Squad {
             let mem = self.runners.entry(u.e).or_default();
             let job = self.jobs.get(&u.e).copied().unwrap_or_default();
             let mut cmd = mem.play(&s, u, job, &self.watch.danger, rng);
-            if !u.zombie && u.body.cooldown <= 0.0 && mem.ready <= s.now && !s.foes.is_empty() {
+            if !u.zombie
+                && cmd.mount_fire.is_none()
+                && u.body.cooldown <= 0.0
+                && mem.ready <= s.now
+                && !s.foes.is_empty()
+            {
                 if let Some(shot) = combat::choose(&s, u, &self.pending) {
                     self.pending.push(combat::Pending {
                         target: shot.target,
@@ -148,6 +154,17 @@ impl Squad {
             hulls: objectives::support(&s),
         }
     }
+}
+
+/// Mount orders belong to a fighter. Adjacent seats can both register
+/// the same fighter during a handoff, even after the view was taken.
+/// Only issue an order when this seat is unambiguous.
+pub(super) fn alone_at_mount(seats: &[Emplacement], index: usize, who: Entity, pos: Vec3) -> bool {
+    seats.iter().enumerate().all(|(i, other)| {
+        i == index
+            || !other.alive
+            || (other.occupant != Some(who) && other.pos.distance_squared(pos) >= 2.5 * 2.5)
+    })
 }
 
 impl Runner {
@@ -221,7 +238,10 @@ impl Runner {
                 }
                 Job::Crew(i) => {
                     let mount = &s.v.emplacements.0[i];
-                    if mount.pos.distance(u.pos) > 1.79 {
+                    let range = mount.pos.distance(u.pos);
+                    if range < 2.5 && !alone_at_mount(&s.v.emplacements.0, i, u.e, u.pos) {
+                        dir = flat(mount.pos - u.pos).normalize_or_zero();
+                    } else if range > 1.79 {
                         if let Some(point) = movement::on_stairs(s.v.blocks, u.pos, &mount.route) {
                             dir = flat(point - u.pos).normalize_or_zero();
                         } else {
@@ -331,6 +351,7 @@ impl Runner {
                 && seat.occupant == Some(u.e)
                 && seat.cooldown <= s.v.dt
                 && seat.pos.distance_squared(u.pos) < 2.5 * 2.5
+                && alone_at_mount(&s.v.emplacements.0, i, u.e, u.pos)
             {
                 cmd.mount_fire = objectives::mounted(s, i);
             }
@@ -347,7 +368,7 @@ impl Runner {
             u.body.yaw
         };
         cmd.pitch = look.y.atan2(flat(look).length().max(0.01));
-        if !u.zombie && u.body.melee_cd <= s.v.dt {
+        if !u.zombie && cmd.mount_fire.is_none() && u.body.melee_cd <= s.v.dt {
             if let Some(f) = attention {
                 let aim = f.pos + Vec3::Y - eye;
                 if aim.length() < fighter::MELEE_REACH {
