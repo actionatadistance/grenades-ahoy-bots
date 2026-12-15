@@ -330,11 +330,26 @@ impl Company {
                 mem.inout = -mem.inout;
                 mem.turn = rng.range(knob(view.team, "T_WEAVE0", WEAVE.0), knob(view.team, "T_WEAVE1", WEAVE.1));
             }
+            // ONE FIGHT (`T_COMMON`): every hull takes its line from the
+            // enemy nearest the company's middle, not its own nearest — on
+            // the traces against quartz's 2f0b341 the opening was even (37
+            // hulls lost a side over 8 games in the first 150s) and the
+            // middle game lost: each hull worked its own nearest enemy, the
+            // company spread 90 -> 160m from its middle while its drew in
+            // to ~70m, and every local fight had more of its guns in it.
+            // (Off: vs quartz 2f0b341, 16 seeds both ways, 9-23 -> 4-28
+            // (seeds 25000), 13-19 -> 10-22 (26000).)
+            let reference = if knob(view.team, "T_COMMON", 0.0) > 0.0 {
+                let mid = view.hulls.iter().fold(Vec3::ZERO, |a, o| a + o.pos) / view.hulls.len().max(1) as f32;
+                mid
+            } else {
+                pos
+            };
             let nearest = view
                 .contacts
                 .iter()
                 .map(|s| s.pos)
-                .min_by(|a, b| a.distance_squared(pos).total_cmp(&b.distance_squared(pos)));
+                .min_by(|a, b| a.distance_squared(reference).total_cmp(&b.distance_squared(reference)));
             if mem.think <= 0.0 {
                 mem.think = THINK;
                 let mut dir = match nearest {
