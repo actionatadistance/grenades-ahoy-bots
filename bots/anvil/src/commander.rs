@@ -341,6 +341,32 @@ pub fn conquest(b: &Board, rng: &mut Rng) -> Vec<(Entity, Order)> {
     // Attack: the points nearest our men first, `group` men each, round
     // and round until everyone has one.
     let centre = men.iter().fold(Vec3::ZERO, |a, m| a + m.1) / men.len().max(1) as f32;
+    // ZONES (`CQ_ZONE` points): the points nearest the line between our
+    // men and his, OURS AMONG THEM, `group` men each round and round —
+    // divers onto his, skirmishers round ours. Against quartz's new
+    // version its men spent 55-64% of the game within 15m of a point and
+    // ours 14-19% (half of it 30m+ from any): ours ran on to the next
+    // point the moment one fell, it walked back onto the one left empty.
+    let zone = knob(b.team, "CQ_ZONE", 0.0) as usize;
+    if zone > 0 {
+        let ecentre = if b.enemies.is_empty() {
+            c.points[1 - b.team as usize].pos
+        } else {
+            b.enemies.iter().fold(Vec3::ZERO, |a, e| a + e.pos) / b.enemies.len() as f32
+        };
+        let mut pts: Vec<(Vec3, bool)> = c.points.iter().map(|p| (p.pos, p.owner == Some(b.team))).collect();
+        pts.sort_by(|a, z| (flat(a.0, centre) + flat(a.0, ecentre)).total_cmp(&(flat(z.0, centre) + flat(z.0, ecentre))));
+        pts.truncate(zone);
+        'zones: loop {
+            for (p, owned) in &pts {
+                for _ in 0..group {
+                    let Some(m) = take(&mut men, *p, |o| matches!(o, Order::Push { to, .. } if flat(*to, *p) < 1.0)) else { break 'zones };
+                    out.push((m.0, Order::Push { to: *p, dive: !owned }));
+                }
+            }
+        }
+        return out;
+    }
     let mut targets = theirs.clone();
     // SOFT POINTS FIRST (`CQ_SOFT` m a man): a point with his men seen
     // round it (40m, fresh) counts that much farther per man — our men
