@@ -650,6 +650,74 @@ pub fn think(
                 }
             }
         }
+        // ONE TARGET (`TDM_FOCUS`): a fit skirmisher closes on the enemy
+        // nearest the side's point, not his own nearest — every man of
+        // quartz's 6b25c62 keeps 26m from the enemy nearest him, so its men
+        // ring our forward man four to six deep while ours each close on
+        // someone different. (Within `pref_max` of him, the usual band.)
+        // (Off: 16 seeds both ways, base kills 0.72 at 25000 / 0.81 at
+        // 26000 — within 40m 0.75 / 0.72, 60m 0.68 / 0.71, 90m 0.67 /
+        // 0.63.)
+        if super::knob(view.team, "TDM_FOCUS", 0.0) > 0.0 && !zombie && !at_post && view.zombie.is_none() && !healing.get(&entity).copied().unwrap_or(false) {
+            if let Order::Skirmish { around } = order {
+                let d = |p: Vec3, q: Vec3| Vec2::new(p.x - q.x, p.z - q.z).length();
+                if let Some(t) = foes.iter().filter(|e| e.alive && e.age < 2.0).min_by(|a, b| d(a.pos, around).total_cmp(&d(b.pos, around))) {
+                    if d(t.pos, pos) > prefs.pref_max && d(t.pos, pos) < super::knob(view.team, "TDM_FOCUS_R", 60.0) {
+                        bot.move_target = Some(Vec3::new(t.pos.x, 0.0, t.pos.z));
+                        bot.route.clear();
+                    }
+                }
+            }
+        }
+        // HUNT THE HURT (`HUNT_HP`): a fit skirmisher goes after the
+        // nearest enemy the picture has under that much hp, seen in the
+        // last 2s within `HUNT_R` — not just the nearest. Quartz's 6b25c62
+        // sends a man out of the fight under 45hp to 47m till he's 65; ours
+        // fought whoever was nearest, so he got away and healed (its men
+        // healed 63hp a man-minute, 51 before), while its men closing on
+        // ours threw 71% of the bursts that finished them. (Off: 16 seeds
+        // both ways at 25000, base kills 0.72: under 30hp 0.71, 45hp
+        // 0.70, 60hp 0.72, 75hp 0.69; 45hp within 25m 0.67, 50m 0.70.)
+        let hunt_hp = super::knob(view.team, "HUNT_HP", 0.0);
+        if hunt_hp > 0.0 && !zombie && !at_post && free && view.zombie.is_none() && !healing.get(&entity).copied().unwrap_or(false) && f.hp >= 65.0 {
+            let r = super::knob(view.team, "HUNT_R", 35.0);
+            let d = |e: &Seen| Vec2::new(e.pos.x - pos.x, e.pos.z - pos.z).length();
+            if let Some(t) = foes.iter().filter(|e| e.alive && e.age < 2.0 && d(e) < r && est.get(&e.e).is_some_and(|x| x.0 < hunt_hp)).min_by(|a, b| d(a).total_cmp(&d(b))) {
+                if d(t) > prefs.pref_min + 2.0 {
+                    bot.move_target = Some(Vec3::new(t.pos.x, 0.0, t.pos.z));
+                    bot.route.clear();
+                }
+            }
+        }
+        // TO A MATE'S AID (`AID_R` m): a fit skirmisher with nobody within
+        // 20m of himself goes for the nearest enemy round a mate within
+        // that reach who has `AID_N` or more enemies within 30m of him.
+        // Against quartz's 6b25c62 every man of its kept 26m from the
+        // enemy nearest him, so our forward man drew an arc of four to six
+        // of its men while the rest of ours stood 40m+ off the arc.
+        // (Off: 50m 3-28-1 (kills 0.80 against 0.72) at 25000, then 0.72
+        // and 0.73 on fresh seeds where the base made 0.81 and 0.74;
+        // 35m 0.76, 70m 0.73, 2+ enemies 0.77, 4+ 0.75.)
+        let aid_r = super::knob(view.team, "AID_R", 0.0);
+        if aid_r > 0.0 && !zombie && !at_post && free && view.zombie.is_none() && !healing.get(&entity).copied().unwrap_or(false) {
+            let d2 = |a: Vec3, b: Vec3| Vec2::new(a.x - b.x, a.z - b.z).length();
+            let fresh: Vec<Vec3> = foes.iter().filter(|e| e.alive && e.age < 2.0).map(|e| e.pos).collect();
+            let quiet = !fresh.iter().any(|e| d2(*e, pos) < 20.0);
+            let n = super::knob(view.team, "AID_N", 3.0) as usize;
+            if quiet {
+                let pressed = mates
+                    .iter()
+                    .filter(|m| m.alive && m.e != entity && d2(m.pos, pos) < aid_r)
+                    .filter(|m| fresh.iter().filter(|e| d2(**e, m.pos) < 30.0).count() >= n)
+                    .min_by(|a, b| d2(a.pos, pos).total_cmp(&d2(b.pos, pos)));
+                if let Some(m) = pressed {
+                    if let Some(t) = fresh.iter().filter(|e| d2(**e, m.pos) < 30.0).min_by(|a, b| d2(**a, pos).total_cmp(&d2(**b, pos))) {
+                        bot.move_target = Some(Vec3::new(t.x, 0.0, t.z));
+                        bot.route.clear();
+                    }
+                }
+            }
+        }
         // ODDS (`ODDS`): half of anvil's deaths in TDM against the sparring
         // partner came alone against two to four (counted within 35m); a
         // free man who'd be outnumbered by `ODDS` or more falls back to
@@ -2127,7 +2195,8 @@ fn decide(
     // NO LONE ADVANCE (`TDM_REIN` m): past this from the side's point a
     // skirmisher closes on nobody — he strafes or gives ground, but he
     // doesn't walk out ahead of his mates into their pairs (`TDM_LEASH`
-    // walked him back and lost: the walk back was the exposure).
+    // walked him back and lost: the walk back was the exposure). (Off:
+    // ruinous — 15m 0.23 of its kills, 25m 0.24, 35m 0.26.)
     let rein = super::knob(f.team, "TDM_REIN", 0.0);
     let reined = rein > 0.0 && matches!(order, Order::Skirmish { .. }) && my_anchor_d > rein;
     if !has_los && ed > prefs.lob_range && !reined {
@@ -2138,7 +2207,24 @@ fn decide(
             (pos.z + epos.z) * 0.5 + rng.range(-4.0, 4.0),
         ));
     } else if ed > prefs.pref_max && !reined {
-        bot.move_target = Some(Vec3::new(epos.x, 0.0, epos.z));
+        // SLANT IN (`APPROACH_ANGLE` degrees): close on him at an angle off
+        // the line, the side drawn afresh every 3.2s — not straight down
+        // it, where every throw of his lands. Against quartz's 6b25c62,
+        // which keeps 26m and gives ground, closing at all was what kept
+        // us alive (`TDM_REIN` 0.24 of its kills, 0.72 closing). (Off:
+        // worse the wider — 25 deg 0.71, 40 0.66, 55 0.58, 70 0.47.)
+        let slant = super::knob(f.team, "APPROACH_ANGLE", 0.0).to_radians();
+        if slant > 0.0 {
+            let leg = (stats.time / 3.2).floor() as u64;
+            let mut x = leg.wrapping_mul(0x9E37_79B9_7F4A_7C15) ^ (entity.to_bits().wrapping_mul(0xBF58_476D_1CE4_E5B9));
+            x ^= x >> 31;
+            let side = if x % 2 == 0 { 1.0 } else { -1.0 };
+            let to = Vec2::new(epos.x - pos.x, epos.z - pos.z) / ed;
+            let dir = Vec2::from_angle(slant * side).rotate(to);
+            bot.move_target = Some(Vec3::new(pos.x + dir.x * ed, 0.0, pos.z + dir.y * ed));
+        } else {
+            bot.move_target = Some(Vec3::new(epos.x, 0.0, epos.z));
+        }
     } else if ed < prefs.pref_min {
         let away = Vec3::new(pos.x - epos.x, 0.0, pos.z - epos.z).normalize_or_zero();
         bot.move_target = Some(pos + away * 12.0);
