@@ -636,9 +636,13 @@ pub fn assault_attack(view: &crate::core::brain::InfantryView, orders: &mut std:
     // mean time to 6 flags, house attack -> this: seeds 20150 4/8 381s
     // -> 8/8 284s, 25000 15/16 318s -> 15/16 307s, 26000 14/16 315s ->
     // 15/16 281s; vs spiral 8/8 either way. (75/14: 4/8 on 20150.)
+    // With a fifth diving, deeper still — 28m (a second rank at 34m), time
+    // to 6 flags 22m -> 28m: 269 -> 250s (25000), 252 -> 243 (26000), 260
+    // -> 245 (27000), 274 -> 244 (20150), all 56 games won either way;
+    // 120 degrees lost one, 180 was slower (273s / 288s).
     let rest = men.len();
     let arc = knob(view.team, "AS_RING_ARC", 150.0).to_radians();
-    let r = knob(view.team, "AS_RING_R", 22.0);
+    let r = knob(view.team, "AS_RING_R", 28.0);
     men.sort_by(|x, y| {
         let ax = Vec2::new(x.1.x - fp.x, x.1.z - fp.z).angle_to(toward);
         let ay = Vec2::new(y.1.x - fp.x, y.1.z - fp.z).angle_to(toward);
