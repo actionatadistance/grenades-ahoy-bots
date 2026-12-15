@@ -616,7 +616,9 @@ pub fn think(
                     // its men killed ours at even odds where ours killed its
                     // only outnumbering them — a wounded man makes for the
                     // nearest fit mate behind him (within the knob's reach)
-                    // rather than straight away into the open.
+                    // rather than straight away into the open. (Off: with
+                    // HEAL 65 / SAFE 45, 96 games vs quartz (28000), 47-42-7
+                    // (1.02) -> 36-58-2 (0.95) at 40m, 36-56-4 at 25m.)
                     let reach = super::knob(view.team, "HURT_MATE", 0.0);
                     let mate = (reach > 0.0)
                         .then(|| {
