@@ -76,6 +76,17 @@ fn prefs(mode: crate::core::config::GameMode, team: u8) -> AiPrefs {
             p.cluster_chance = 0.0;
             p.high_arc_chance = 0.7;
             p.spacing = 18.0;
+            // NEVER DUCK OUT TO RELOAD: the house sends a man who's just
+            // thrown off to cover until his arm is nearly ready. Against
+            // quartz's new version our men took 96% of their damage on
+            // the move and stood (in cover) 22% of the time, its men 2%;
+            // the run to cover was the exposure, and the man was out of
+            // the fight while it lasted. Kept fighting through the
+            // reload (2.0: longer than any cooldown): TDM vs it, 16 seeds
+            // both ways, 1-30-1 -> 12-20 (kill ratio 0.65 -> 0.89) and
+            // 1-31 -> 7-24-1 (0.65 -> 0.89); 0.8 0.80; hiding longer
+            // (0.1, 0) 0.43 / 0.39.
+            p.hide_after_throw = 2.0;
         }
         // KOTH with TDM's first set: 25-7, hold 1.67 (from 1.41).
         GameMode::Koth => {
