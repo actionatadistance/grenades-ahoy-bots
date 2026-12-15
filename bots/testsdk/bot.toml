@@ -1,0 +1,6 @@
+name = "testsdk"
+author = "judge (pipeline test)"
+sdk = true
+# The bot type, constructed with Default.
+ctor = "Starter"
+owners = ["actionatadistance"]
