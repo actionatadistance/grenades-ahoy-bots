@@ -783,7 +783,9 @@ pub fn think(
         // — on the take traces quartz's runner set off from ~45m some 10s
         // before the flag opened and arrived as its fire dropped our
         // sentry, while ours waited for an open flag that its next man
-        // covered again in about a second.)
+        // covered again in about a second. Off: vs quartz, 64 games, seeds
+        // 26000, our take rate per minute of its hold 0.62 -> 0.63 at 40,
+        // 0.52 with `K_LATE` 0, 0.60 with siege fire.)
         let weak = if contender { super::knob(view.team, "K_ATT_WEAK", 0.0) } else { 0.0 };
         let holds_it = |e: &crate::core::brain::Seen| weak <= 0.0 || est.get(&e.e).map_or(true, |h| h.0 >= weak);
         let on_flag = on_flag

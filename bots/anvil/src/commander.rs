@@ -358,6 +358,8 @@ pub fn conquest(b: &Board, rng: &mut Rng) -> Vec<(Entity, Order)> {
         return conquest_house(b, c);
     }
     let guard = knob(b.team, "CQ_GUARD", 0.0) as usize;
+    // (At 32 a side vs quartz, 16 seeds both ways, 25000, with CQ_DEFEND
+    // 30 (19-13): `CQ_GROUP` 3 16-16, 1 15-17; `CQ_DIVE` 0 4-28.)
     let group = knob(b.team, "CQ_GROUP", 2.0).max(1.0) as usize;
     let dive_all = knob(b.team, "CQ_DIVE", 1.0) > 0.5;
     let mut men = b.men.clone();
