@@ -216,7 +216,11 @@ pub fn koth(b: &Board, rng: &mut Rng) -> Vec<(Entity, Order)> {
         // our side's gate) keeps his line busy from where we come, and the
         // DIVERS loop to the side gates, wait outside them, and go in on
         // the WAVE clock: launched so they reach the flag late in his
-        // reinforcement cycle, while his dead are still dead.
+        // reinforcement cycle, while his dead are still dead. (Re-measured
+        // with the late dash on, vs the new quartz, 64 games, seeds 26000:
+        // our take rate per minute of his hold 0.62 -> 0.36, 0.39 with
+        // `K_FAR` — his holders stand on our side, but the walk round and
+        // the wait cost more than the empty back of the fort gives.)
         let centre = men.iter().fold(Vec3::ZERO, |a, m| a + m.1) / men.len() as f32;
         let came = Vec2::new(centre.x - fp.x, centre.z - fp.z).normalize_or(Vec2::X);
         let axes = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y];
