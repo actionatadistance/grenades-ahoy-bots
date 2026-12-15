@@ -55,17 +55,18 @@ pub fn assign(s: &Scene, jobs: &mut Jobs) {
         let ours = hill.owner == Some(v.team);
         let axis = if v.team == 0 { Vec3::X } else { Vec3::NEG_X };
         men.sort_by(|a, b| a.pos.distance_squared(p).total_cmp(&b.pos.distance_squared(p)));
-        // First touch is disproportionately valuable. Once it's ours,
-        // challenge each incoming wave well before it reaches the hill.
-        let runners = if ours { n.div_ceil(9) } else { n.div_ceil(2) };
+        // A lone runner could touch the flag, then lose it before
+        // anyone else arrived. Leave enough escorts on both sides to
+        // cover the next touch without sharing a burst in the centre.
+        let runners = if ours { n.div_ceil(9) } else { n.div_ceil(3) };
         for u in men.drain(..runners) {
             next.insert(u.e, Job::Take(p));
         }
         let count = men.len();
         men.sort_by(|a, b| a.pos.z.total_cmp(&b.pos.z));
         for (j, u) in men.iter().enumerate() {
-            let offset = ((j as f32 + 0.5) / count as f32 - 0.5) * 48.0;
-            let depth = if ours { 29.0 + (j % 2) as f32 * 13.0 } else { 11.0 };
+            let offset = ((j as f32 + 0.5) / count as f32 - 0.5) * 62.0;
+            let depth = if ours { 33.0 + (j % 2) as f32 * 13.0 } else { 11.0 };
             next.insert(u.e, Job::Guard(p + axis * depth + Vec3::Z * offset));
         }
     } else if let Some(a) = v.assault {

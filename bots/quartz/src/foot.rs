@@ -188,8 +188,14 @@ impl Runner {
             let mut dir = Vec3::ZERO;
             let conquest = s.v.conquest.is_some();
             let assault = s.v.assault.is_some();
-            let mut cost = if conquest { 0.005 } else { 0.08 };
-            let mut spread = if conquest { 13.0 } else { 4.5 };
+            let hill = s.v.koth.is_some();
+            let (mut cost, mut spread) = if conquest {
+                (0.005, 13.0)
+            } else if hill {
+                (0.021, 12.0)
+            } else {
+                (0.08, 4.5)
+            };
             let mut travel = None;
             match job {
                 Job::Pursue => {
@@ -230,7 +236,13 @@ impl Runner {
                         cost = if conquest { 0.12 } else { 0.45 };
                         spread = 0.0;
                     } else {
-                        cost = if conquest { 0.023 } else { 0.17 };
+                        cost = if conquest {
+                            0.023
+                        } else if hill {
+                            0.062
+                        } else {
+                            0.17
+                        };
                         spread = if conquest { 13.0 * 0.7 } else { 3.0 };
                     }
                     if assault {
@@ -299,7 +311,7 @@ impl Runner {
             }
             self.dir = movement::avoid(s.v, u, dir, speed, danger, cost);
             self.move_at = s.now
-                + if matches!(job, Job::Roam | Job::Pursue) || conquest || assault {
+                + if matches!(job, Job::Roam | Job::Pursue) || conquest || assault || hill {
                     0.0
                 } else {
                     0.062

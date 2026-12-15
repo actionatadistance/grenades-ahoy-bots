@@ -198,8 +198,8 @@ fn a_shared_sighting_can_be_used_only_while_present() {
     let flight = view.hulls[0].pos.distance(p) / tank::SHOT_SPEED;
     assert!(p.distance(spot.pos) < 15.0 + tank::SPEED * 1.6 * (spot.age + flight));
 
-    // The gun keeps its original aim between movement updates. A
-    // corrected observation makes that old point invalid immediately.
+    // A corrected observation makes the old point invalid immediately,
+    // even between steering decisions. The crew can use the new one.
     let revised = Spot {
         pos: spot.pos + Vec3::X * 80.0,
         age: 0.,
@@ -207,6 +207,17 @@ fn a_shared_sighting_can_be_used_only_while_present() {
     };
     view.time += view.dt;
     view.contacts = std::slice::from_ref(&revised);
+    let corrected = bot.tanks(&view, &mut rng)[0].1;
+    assert_eq!(corrected.goal, cmd.goal);
+    let Aim::Point(fresh) = corrected.aim else {
+        panic!("expected an updated point")
+    };
+    let flight = (view.hulls[0].pos + Vec3::Y * tank::TURRET).distance(fresh) / tank::SHOT_SPEED;
+    assert!(corrected.fire && fresh.distance(revised.pos) < 15.0 + tank::SPEED * 1.6 * flight);
+    assert_ne!(fresh, p);
+    let stale = Spot { age: 7.0, ..revised };
+    view.time += view.dt;
+    view.contacts = std::slice::from_ref(&stale);
     assert!(!bot.tanks(&view, &mut rng)[0].1.fire);
     view.contacts = std::slice::from_ref(&spot);
     view.hulls[0].cooldown = 2.0;

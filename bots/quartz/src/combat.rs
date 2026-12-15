@@ -25,7 +25,10 @@ pub struct Shot {
 }
 
 fn open_fight(mode: GameMode) -> bool {
-    matches!(mode, GameMode::Deathmatch | GameMode::Conquest)
+    matches!(
+        mode,
+        GameMode::Deathmatch | GameMode::Conquest | GameMode::Koth | GameMode::Assault
+    )
 }
 
 /// How much of the last visible motion should we extrapolate? A runner
