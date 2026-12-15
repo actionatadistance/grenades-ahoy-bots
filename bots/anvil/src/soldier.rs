@@ -175,9 +175,15 @@ fn way(terrain: &Terrain, blocks: &BlockStore, pos: Vec3, t: Vec3, team: u8) -> 
 /// his next wave; 0: always): the contender knobs (`K_ATT_*`) apply only
 /// then. Against quartz's hill 40% of our takes came in the last 2s of
 /// its 8s cycle, when its screen was thinnest (7.2 alive after the wave,
-/// 4.2 before the next).
+/// 4.2 before the next). THE LATE DASH (3s, with `K_ATT_FEAR` 0 and
+/// `K_ATT_DASH` 15): in those last seconds a contender doesn't hop from
+/// lobs, and one within 15m of an open flag runs onto it. Our takes of
+/// its hill per minute it held, 64 games a set: 0.48 -> 0.71, 0.57 ->
+/// 0.66, 0.60 -> 0.60 (seeds 26000/27000/28000), and against its new
+/// version 0.52 -> 0.62 (hold 88 -> 110 min, 5-59 -> 10-54); vs the
+/// house 32-0 either way.
 fn late(team: u8, wave_timer: f32) -> bool {
-    let l = super::knob(team, "K_LATE", 0.0);
+    let l = super::knob(team, "K_LATE", 3.0);
     l <= 0.0 || wave_timer < l
 }
 
@@ -695,7 +701,7 @@ pub fn think(
         // none of theirs inside the touch circle, and on the KOTH siege
         // trace the holder's flag stood uncovered for seconds while our
         // nearest divers dodged 12-14m out.
-        let dash_r = if contender { super::knob(view.team, "K_ATT_DASH", 0.0) } else { super::knob(view.team, "DASH_R", 0.0) };
+        let dash_r = if contender { super::knob(view.team, "K_ATT_DASH", 15.0) } else { super::knob(view.team, "DASH_R", 0.0) };
         let on_flag = on_flag
             || matches!(order, Order::Push { to, dive: true } if Vec2::new(to.x - pos.x, to.z - pos.z).length() < dash_r
                 && objectives.iter().any(|o| Vec2::new(o.x - to.x, o.z - to.z).length() < 3.0)
@@ -1395,7 +1401,7 @@ fn decide(
     } else if holder {
         ("K_HOLD_FEAR", 1.0)
     } else if contender {
-        ("K_ATT_FEAR", 1.0)
+        ("K_ATT_FEAR", 0.0)
     } else {
         ("FEAR", 1.0)
     };
