@@ -49,7 +49,8 @@ You need Rust, and Linux x86_64 for the league binaries.
 
 ```bash
 git clone https://github.com/actionatadistance/grenades-ahoy-bots && cd grenades-ahoy-bots
-cp -r template/starter bots/mybot          # then rename it (CONTRIBUTING.md, step A1)
+cp -r template/starter bots/mybot
+sed -i 's/"starter"/"mybot"/; s/^ctor = .*/ctor = "Starter"/' bots/mybot/Cargo.toml bots/mybot/bot.toml
 rustup target add wasm32-unknown-unknown
 (cd bots/mybot && cargo build --release --target wasm32-unknown-unknown)
 gh release download league -p '*.tar.gz' && tar xzf grenades-ahoy-league-linux-x86_64.tar.gz
