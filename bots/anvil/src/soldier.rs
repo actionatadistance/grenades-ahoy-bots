@@ -727,6 +727,14 @@ pub fn think(
         // what's falling (on the race trace the leaders dodged 12-14m out
         // while the other side walked in).
         let race = view.koth.is_some_and(|k| k.owner.is_none() && k.winner.is_none());
+        // (Re-measured vs quartz, 64 games a set, races won -> games won:
+        // seeds 26000 11 -> 10-54; `K_RACE_HOLD` 10 + `K_RACE_SPACING` 4
+        // 31 -> 9-55, 20 27 -> 11-53, 25 24 -> 12-52; league seeds 20188
+        // 6 -> 14-50, 10 + spacing 4 24 -> 14-50, 20 28 -> 10-54. Our lead
+        // dodges at 20m and hovers 12-17m out while quartz's runs in, but
+        // a race won is retaken within seconds; the 24 of 64 league-seed
+        // games where we never touch the flag (its hold unbroken for 300s,
+        // on maps like 20200 / 20206 both ways) are the attack's to fix.)
         let hold_r = if race { super::knob(view.team, "K_RACE_HOLD", 0.0) } else { super::knob(view.team, "DODGE_HOLD_R", 0.0) };
         // So is a conquest point nobody holds yet (`CQ_RACE_HOLD` m): on
         // the opening trace our runners for the centre stood 17-21m out
