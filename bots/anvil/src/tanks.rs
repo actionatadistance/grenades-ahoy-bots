@@ -460,6 +460,11 @@ impl Company {
                 // turret over a crest is under their spotting threshold at
                 // range) — but not masked from all of them with a round
                 // loaded and nothing to lay it on.
+                // (Off: vs quartz 2f0b341, 16 seeds both ways at 25000 /
+                // 26000, base 9-23 / 13-19: 1 8-24 / 9-23, 2 6-26 / 14-18.
+                // Cohesion 0.5 beyond 120m 7-25 / 10-22, 1 beyond 150m 8-23-1
+                // / 5-27; `T_SPACING_W` 0.75 6-26 / 4-28. Over 8 games the
+                // first two minutes were even, 24.7k damage taken a side.)
                 let hulldown = knob(view.team, "T_HULLDOWN", 0.0);
                 if hulldown > 0.0 && nearest.is_some() {
                     let mut threats: Vec<Vec3> = view.contacts.iter().filter(|s| s.age < 15.0).map(|s| s.pos).collect();
