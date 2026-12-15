@@ -550,12 +550,15 @@ pub fn think(
             if *heal {
                 // Back off to `SAFE` from every fresh enemy (a grenade from
                 // there gives time to run) and hold there, the arm still
-                // throwing; never farther than that. (45 or 35, it's level:
-                // over 96 games, seeds 28000, 49-42-5 / 47-42-7, kills 1.02
-                // both. The 32-game sets had 42/45/48 at 20-11-1 / 10-21-1
-                // / 18-13-1 on the same seeds — neighbouring values swing
-                // +-5 wins; 28 7-24-1 and 55 10-22 are the real edges.)
-                let safe = super::knob(view.team, "SAFE", 45.0);
+                // throwing; never farther than that. (35 or 45 was level
+                // against quartz's 506241e — over 96 games, seeds 28000,
+                // 49-42-5 / 47-42-7, kills 1.02 both; neighbouring values
+                // swing +-5 wins on 32. Against its 81a78a7, which presses
+                // as a tighter body, 45 -> 35 over 96 games: 12-84 -> 21-73-2
+                // (0.85 -> 0.88, 28000), 15-80-1 -> 18-76-2 (0.84 -> 0.88,
+                // 29000); 30 15-79-2; HURT 40 4-91-1; HURT 70 / HEAL 80
+                // 9-83-4.)
+                let safe = super::knob(view.team, "SAFE", 35.0);
                 let threat: Vec<Vec3> = foes
                     .iter()
                     .filter(|e| e.alive && e.age < 4.0 && Vec2::new(e.pos.x - pos.x, e.pos.z - pos.z).length() < safe.min(60.0))
