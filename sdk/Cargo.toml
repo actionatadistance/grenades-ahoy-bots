@@ -1,0 +1,10 @@
+[package]
+name = "ga-bot"
+version = "0.1.0"
+edition = "2021"
+description = "Write a GRENADES AHOY bot: its views, its orders and the world it may ask about. Build it to .wasm to test against the released binaries; submit the source to the league."
+license = "MIT"
+
+[dependencies]
+# The engine's math types (bevy's Vec3 is this glam's).
+glam = "0.29"
