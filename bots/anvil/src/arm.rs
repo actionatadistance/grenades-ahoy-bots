@@ -126,7 +126,10 @@ pub struct Arm<'a> {
     pub siege: Option<(Vec3, f32)>,
     /// Only a thrower this near the flag sieges it (`ARM_SIEGE_R` m): the
     /// men far out keep throwing at his screen, which was the cost above,
-    /// while the ones within a dash or two work the man on it.
+    /// while the ones within a dash or two work the man on it. (Off: vs
+    /// quartz, 64 games a set, our take rate per minute of his hold 0.62
+    /// -> 0.71 at 20m and 30m on seeds 26000, 0.55 -> 0.56 / 0.52 at 20m
+    /// / 25m on 27000, and the hold no better.)
     pub siege_r: f32,
     /// What each enemy has left (`infantry::est`), and how much more a
     /// throw that could finish him is worth (x1+`finish` when it does
