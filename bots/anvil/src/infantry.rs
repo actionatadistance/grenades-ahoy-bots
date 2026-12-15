@@ -394,7 +394,10 @@ impl Infantry {
             // soldiers carrying it out, the house assault gun.
             let stations = house.stations.get_or_insert_with(|| view.stations.clone());
             house_commander::plan(&mut self.assault_timer, &mut house.orders, &house.bots, &mut house.focus, stations, view, ctx);
-            if view.team == 0 && super::knob(view.team, "AS_ATTACK", 0.0) > 0.0 {
+            // (`AS_ATTACK`, on: our own attack over the house's — no
+            // staging, divers on the flag, the rest wrapping it; see
+            // `commander::assault_attack`.)
+            if view.team == 0 && super::knob(view.team, "AS_ATTACK", 1.0) > 0.0 {
                 commander::assault_attack(view, &mut house.orders);
             }
             if view.team == 0 && super::knob(view.team, "AS_PULSE", 0.0) > 0.0 {

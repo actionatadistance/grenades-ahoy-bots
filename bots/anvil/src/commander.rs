@@ -616,10 +616,22 @@ pub fn assault_attack(view: &crate::core::brain::InfantryView, orders: &mut std:
         let Some(m) = take(&mut men, fp, |o| matches!(o, Order::Push { to, dive: true } if flat(*to, fp) < 0.5)) else { break };
         orders.insert(m.0, Order::Push { to: fp, dive: true });
     }
-    // The ring: slots by bearing across the side we come from.
+    // The ring: slots by bearing round the flag from the side we come
+    // from (`AS_RING_ARC` degrees each way), `AS_RING_R` m out and a
+    // second rank 6m behind. ENVELOPMENT: at 75 degrees and 14m (and in
+    // the house's staged attack) the ring stood in front of the flag
+    // while the defence's waves came back on a line behind it and walked
+    // onto it — on the league map 20154 our attack sat before flag 1 for
+    // 200s with 0-1 men inside 15m, where the sparring partner's spread
+    // ~100m wide and round behind the flag and took it in 34s. 150
+    // degrees at 22m: the ring reaches round behind the flag, between it
+    // and where the waves come from. Vs quartz's defence, wins and the
+    // mean time to 6 flags, house attack -> this: seeds 20150 4/8 381s
+    // -> 8/8 284s, 25000 15/16 318s -> 15/16 307s, 26000 14/16 315s ->
+    // 15/16 281s; vs spiral 8/8 either way. (75/14: 4/8 on 20150.)
     let rest = men.len();
-    let arc = knob(view.team, "AS_RING_ARC", 75.0).to_radians();
-    let r = knob(view.team, "AS_RING_R", 14.0);
+    let arc = knob(view.team, "AS_RING_ARC", 150.0).to_radians();
+    let r = knob(view.team, "AS_RING_R", 22.0);
     men.sort_by(|x, y| {
         let ax = Vec2::new(x.1.x - fp.x, x.1.z - fp.z).angle_to(toward);
         let ay = Vec2::new(y.1.x - fp.x, y.1.z - fp.z).angle_to(toward);
