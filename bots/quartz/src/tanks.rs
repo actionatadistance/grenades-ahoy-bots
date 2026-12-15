@@ -298,10 +298,9 @@ impl Company {
                     });
                     dir = patrol.direction(h.pos, v.half, v.time);
                 }
-                // A pair running side by side made an easy target even
-                // at long range. Open space early, including between
-                // the front and rear ranks on the initial crossing.
-                let spacing = if v.contacts.is_empty() { 45.0 } else { 39.0 };
+                // Separate the ranks on the crossing. Open up further
+                // in contact so a miss is less likely to hit a neighbour.
+                let spacing = if v.contacts.is_empty() { 45.0 } else { 55.0 };
                 for other in &v.hulls {
                     if other.e == h.e {
                         continue;
