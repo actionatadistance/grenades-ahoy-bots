@@ -195,7 +195,8 @@ pub fn koth(b: &Board, rng: &mut Rng) -> Vec<(Entity, Order)> {
             // met them 10-45m out. Hold vs quartz 2312 -> 3282, 1733 ->
             // 3606 over 32 games (22/36m 2519; vs the house 8-0). Vs the
             // new quartz, 64 games, seeds 26000, by the rate it takes our
-            // hill per minute held: 18/30 1.63, 24/36 1.79, 28/40 1.71.
+            // hill per minute held: 18/30 1.63, 24/36 1.79, 28/40 1.71;
+            // an inner rank at the inner wall, 6/30 1.53, 8/30 1.65.
             // (`K_DYN`: rings drawn in toward the flag while the nearest
             // enemy is close to it — just after a capture the fight is at
             // the flag, and posts 18-30m out walked the takers off it. Off:

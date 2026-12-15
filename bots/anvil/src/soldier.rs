@@ -272,6 +272,15 @@ pub fn think(
         siege: view
             .koth
             .filter(|k| k.winner.is_none() && k.owner.is_some_and(|o| o != view.team))
+            // (`ARM_SIEGE_LATE` s: only that late in his revive wave, so
+            // the man on the flag falls just before the late dash opens
+            // and his dead come back at his edge, not on the hill. Off: at
+            // 6s, siege 2, our take rate per minute of his hold 0.62 ->
+            // 0.62 (0.64 within 25m), 64 games, seeds 26000.)
+            .filter(|k| {
+                let l = super::knob(view.team, "ARM_SIEGE_LATE", 0.0);
+                l <= 0.0 || k.wave_timer < l
+            })
             .map(|k| (k.flag_pos, super::knob(view.team, "ARM_SIEGE", 0.0)))
             .filter(|s| s.1 > 0.0),
         siege_r: super::knob(view.team, "ARM_SIEGE_R", 999.0),
@@ -530,7 +539,9 @@ pub fn think(
             // (45% of it wounded), where its wounded healed on the move
             // at 25-35m and it threw 12% more grenades than we did. Vs
             // quartz 90 -> 65: 12-20 -> 16-14-2, 7-24-1 -> 15-16-1
-            // (kills 0.89 -> 1.03, 1.04; 80 0.96, 70 1.01/0.94, 60 1.03).
+            // (kills 0.89 -> 1.03, 1.04; 80 0.96, 70 1.01/0.94, 60 1.03);
+            // over 96 games (seeds 28000) 23-69-4 -> 49-42-5 (0.88 ->
+            // 1.02). (The house's hide after a throw, 0.5, on top: 3-93.)
             // (Only TDM's skirmishers back off to heal: divers, posted
             // men and assault attackers never do.)
             if f.hp >= super::knob(view.team, "HEAL", 65.0) {
@@ -539,12 +550,11 @@ pub fn think(
             if *heal {
                 // Back off to `SAFE` from every fresh enemy (a grenade from
                 // there gives time to run) and hold there, the arm still
-                // throwing; never farther than that. (45: once a man went
-                // back in at 65 the shorter heal paid for a longer walk —
-                // TDM vs quartz, 16 seeds both ways a set, 35 -> 42/48/45:
-                // 16-14-2 -> 20-11-1 / 18-13-1 (seeds 25000), 15-16-1 ->
-                // 17-15 / 17-14-1 (26000), 14-18 -> 17-12-3 (27000); 28
-                // 7-24-1, 55 10-22.)
+                // throwing; never farther than that. (45 or 35, it's level:
+                // over 96 games, seeds 28000, 49-42-5 / 47-42-7, kills 1.02
+                // both. The 32-game sets had 42/45/48 at 20-11-1 / 10-21-1
+                // / 18-13-1 on the same seeds — neighbouring values swing
+                // +-5 wins; 28 7-24-1 and 55 10-22 are the real edges.)
                 let safe = super::knob(view.team, "SAFE", 45.0);
                 let threat: Vec<Vec3> = foes
                     .iter()
@@ -806,7 +816,19 @@ pub fn think(
             // a right angle, double for standing): on the KOTH race trace
             // the leaders stood still in the last 20m to let bursts go off
             // ahead, and the other side walked in.
-            let deviate = if !matches!(order, Order::Push { dive: true, .. }) {
+            // (`K_RETURN_DEV`: so does the KOTH owner's man posted on the
+            // flag once he's off his leash — on the hold trace the long
+            // gaps had him 3-10m out for 3-8s, every dodge taking him
+            // further from where the lobs were falling: the flag. Off: vs
+            // quartz, 64 games, seeds 26000, it took our hill 1.63 -> 1.71
+            // times a minute held at 10, 2.00 at 25 (held 110 -> 80 min).
+            // Brought in through the lobs, he dies on the flag instead.)
+            let off_flag_post = holding
+                && matches!(order, Order::Hold { at } if Vec2::new(at.x - pos.x, at.z - pos.z).length() >= leash
+                    && objectives.iter().any(|o| Vec2::new(o.x - at.x, o.z - at.z).length() < 3.0));
+            let deviate = if off_flag_post {
+                super::knob(view.team, "K_RETURN_DEV", 0.0)
+            } else if !matches!(order, Order::Push { dive: true, .. }) {
                 0.0
             } else if contender {
                 super::knob(view.team, "K_ATT_DEV", 0.0)
