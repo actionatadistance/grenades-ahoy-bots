@@ -365,6 +365,11 @@ impl Company {
                         // contact finds him: vs quartz 2-14 -> 3-13 and
                         // 1-15 -> 3-13, vs the house 6-10 -> 8-8 and
                         // 6-10 -> 10-6 (16 seeds both ways each).
+                        // (`T_RANGE` 180: contact on some maps comes at
+                        // ~110m and the company backs off while the house
+                        // pushes, but nearer holds lost to quartz: 24-8 ->
+                        // 19-13 at 150, 15-17 at 120 (seeds 25000); vs
+                        // spiral 30-2 -> 31-1 / 29-3 (20000).)
                         let radial = ((d - want) / 40.0).clamp(-1.0, 1.0);
                         let radial = if radial > 0.0 { radial * knob(view.team, "T_CLOSE", 0.0) } else { radial };
                         across + to * radial * 1.2
