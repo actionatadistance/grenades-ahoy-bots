@@ -523,7 +523,16 @@ pub fn think(
             if f.hp < hurt {
                 *heal = true;
             }
-            if f.hp >= super::knob(view.team, "HEAL", 90.0) {
+            // BACK IN AT 65 (`HEAL`): healing to 90 kept a man out for
+            // ~20s (the engine waits 6s, then 3hp/s) — against quartz's
+            // new TDM 25% of our man-time stood 35-50m off the fight
+            // (45% of it wounded), where its wounded healed on the move
+            // at 25-35m and it threw 12% more grenades than we did. Vs
+            // quartz 90 -> 65: 12-20 -> 16-14-2, 7-24-1 -> 15-16-1
+            // (kills 0.89 -> 1.03, 1.04; 80 0.96, 70 1.01/0.94, 60 1.03).
+            // (Only TDM's skirmishers back off to heal: divers, posted
+            // men and assault attackers never do.)
+            if f.hp >= super::knob(view.team, "HEAL", 65.0) {
                 *heal = false;
             }
             if *heal {

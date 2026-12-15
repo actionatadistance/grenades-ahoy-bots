@@ -141,7 +141,47 @@ pub fn koth(b: &Board, rng: &mut Rng) -> Vec<(Entity, Order)> {
         let near_threat = b.enemies.iter().map(|e| flat(e.pos, fp)).fold(f32::INFINITY, f32::min);
         let ring_scale = if dyn_k > 0.0 { (near_threat * dyn_k / knob(b.team, "K_R1", 18.0)).clamp(0.45, 1.0) } else { 1.0 };
         let n = men.len();
-        for i in 0..n {
+        // STABLE POSTS (`K_STABLE`): the ring is laid out afresh every
+        // look — its bearing follows the picture, its spacing the count —
+        // and post by post each took the man nearest it, so every shift
+        // cascaded round the ring: on the hold trace against quartz the
+        // ring men changed posts 22 times a minute, 15m a time, and ran
+        // 38% of the time. Here the closest man-post pair goes first
+        // (a man by where his post was, if he had one), so a man keeps the
+        // post that moved under him. Off: vs quartz (64 games, seeds
+        // 26000) held 110 -> 88 min, it took our hill 1.63 -> 1.83 times
+        // a minute held — the churn isn't what loses the hill.
+        if knob(b.team, "K_STABLE", 0.0) > 0.0 {
+            let mut posts: Vec<Vec3> = (0..n)
+                .map(|i| {
+                    let f = (i as f32 + 0.5) / n.max(1) as f32;
+                    let ang = match threat_ang {
+                        Some(t) => t + (f - 0.5) * std::f32::consts::PI * arc,
+                        None => f * std::f32::consts::TAU,
+                    };
+                    let r = if i % 2 == 0 { knob(b.team, "K_R1", 18.0) } else { knob(b.team, "K_R2", 30.0) } * ring_scale;
+                    fp + Vec3::new(ang.cos(), 0.0, ang.sin()) * r
+                })
+                .collect();
+            let from = |m: &(Entity, Vec3, Order)| match m.2 {
+                Order::Hold { at } if flat(at, fp) > 3.0 => at,
+                _ => m.1,
+            };
+            while !men.is_empty() && !posts.is_empty() {
+                let (mut bm, mut bp, mut bd) = (0, 0, f32::INFINITY);
+                for (mi, m) in men.iter().enumerate() {
+                    for (pi, p) in posts.iter().enumerate() {
+                        let d = flat(from(m), *p);
+                        if d < bd {
+                            (bm, bp, bd) = (mi, pi, d);
+                        }
+                    }
+                }
+                let (m, at) = (men.swap_remove(bm), posts.swap_remove(bp));
+                out.push((m.0, Order::Hold { at }));
+            }
+        }
+        for i in 0..men.len() {
             // Spread over a half-circle facing the threat (all round with
             // no picture), two ranks.
             let f = (i as f32 + 0.5) / n.max(1) as f32;
