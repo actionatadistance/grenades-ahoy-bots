@@ -389,7 +389,8 @@ impl Company {
                         // from the first contact at ~285m: closing in loses
                         // more — 16 seeds both ways at 25000 / 26000, base
                         // 9-23 / 13-19, `T_CLOSE` 0.5 8-24 / 2-30, 1 6-26 /
-                        // 7-24-1; `T_LANES` 0 10-22 / 6-25-1.)
+                        // 7-24-1; `T_LANES` 0 10-22 / 6-25-1; closing only
+                        // to `T_RANGE` 280 3-29 / 6-26, 330 4-28 / 2-29-1.)
                         // (`T_RANGE` 180: contact on some maps comes at
                         // ~110m and the company backs off while the house
                         // pushes, but nearer holds lost to quartz: 24-8 ->
