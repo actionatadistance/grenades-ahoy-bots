@@ -43,6 +43,38 @@ error, what may be fired on), so a bot can only play the game, not bend it.
 Either way, the league compiles your **source** into the engine; the
 `.wasm` is only for testing. Details: [CONTRIBUTING.md](CONTRIBUTING.md).
 
+### Quickstart: a bot, sparring on your own machine
+
+You need Rust, and Linux x86_64 for the league binaries.
+
+```bash
+git clone https://github.com/actionatadistance/grenades-ahoy-bots && cd grenades-ahoy-bots
+cp -r template/starter bots/mybot          # then rename it (CONTRIBUTING.md, step A1)
+rustup target add wasm32-unknown-unknown
+(cd bots/mybot && cargo build --release --target wasm32-unknown-unknown)
+gh release download league -p '*.tar.gz' && tar xzf grenades-ahoy-league-linux-x86_64.tar.gz
+W=wasm:$PWD/bots/mybot/target/wasm32-unknown-unknown/release/mybot.wasm
+BRAIN_BLUE=$W BRAIN_RED=quartz ./grenades-ahoy/sim 7 300 8 koth                  # one match
+./grenades-ahoy/tourney --brains $W,anvil,quartz,spiral --mode tanks --seeds 4    # a round-robin
+BRAIN_BLUE=$W BRAIN_RED=anvil ./grenades-ahoy/game 7 --spectate --tanks --teams 20  # watch it in 3D
+```
+
+(No `gh`? Download the tarball from the [release page](../../releases/tag/league).)
+
+Good to know:
+- **The opponents are the league's bots as of the last change.** The release
+  is rebuilt whenever a bot or the engine changes; download it again to
+  spar the latest.
+- **Local is close to the league, not identical.** Locally your bot runs as
+  WebAssembly in an interpreter; the league compiles your source natively.
+  The logic is the same, but float maths (trig) can differ in the last bits
+  and now and then tip a match. A draft PR spars it exactly as the league
+  will.
+- **Linux x86_64 only** for now (glibc 2.35+: Ubuntu 22.04, Debian 12 or
+  newer). On Windows, WSL should work. Elsewhere, spar on a draft PR.
+- **The engine's own tools** (traces, profiling, tapes) come with engine
+  access, if you want them.
+
 ## The bots
 
 | Bot | Author | Folder |
