@@ -272,28 +272,43 @@ fn conquest(s: &Scene, c: &ConquestState, men: &[&Unit], old: &Jobs, next: &mut 
         .iter()
         .map(|p| Point::assess(p, s.v.team, &s.foes))
         .collect();
-    while next.len() < men.len() {
+    // A fighter's walk and previous assignment don't change while
+    // allocating this wave. Only the price and the first touch change.
+    let mut free: Vec<_> = (0..men.len()).collect();
+    let offers: Vec<_> = points
+        .iter()
+        .map(|p| {
+            men.iter()
+                .map(|u| {
+                    let keep = match old.get(&u.e) {
+                        Some(Job::Take(q)) if q.distance(p.pos) < 3.0 => [22.0, 0.0],
+                        Some(Job::Guard(q)) if q.distance(p.pos) < 33.0 => [9.0; 2],
+                        _ => [0.0; 2],
+                    };
+                    (flat(p.pos - u.pos).length(), keep)
+                })
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    while !free.is_empty() {
         let mut best = None;
         let mut low = f32::INFINITY;
         for (j, p) in points.iter().enumerate() {
             let price = p.price();
-            for u in men {
-                if next.contains_key(&u.e) {
-                    continue;
-                }
-                let keep = match old.get(&u.e) {
-                    Some(Job::Take(q)) if q.distance(p.pos) < 3.0 && p.assigned == 0 => 22.0,
-                    Some(Job::Guard(q)) if q.distance(p.pos) < 33.0 => 9.0,
-                    _ => 0.0,
-                };
-                let score = flat(p.pos - u.pos).length() + price - keep;
+            let follow = usize::from(p.assigned > 0);
+            let bids = &offers[j];
+            for (k, &i) in free.iter().enumerate() {
+                let (distance, keep) = bids[i];
+                let score = distance + price - keep[follow];
                 if score < low {
                     low = score;
-                    best = Some((j, u));
+                    best = Some((j, k));
                 }
             }
         }
-        let Some((j, u)) = best else { break };
+        let Some((j, k)) = best else { break };
+        // Keep the original order as the tie breaker on equal bids.
+        let u = men[free.remove(k)];
         next.insert(u.e, points[j].receive(u.pos));
     }
 }

@@ -37,6 +37,7 @@ struct Runner {
     ready: f32,
     turn_at: f32,
     side: f32,
+    recovering: bool,
 }
 
 pub(super) const RUN: f32 = fighter::BOT_SPEED * 1.35;
@@ -150,6 +151,11 @@ impl Squad {
 }
 
 impl Runner {
+    /// Don't turn straight back into a fight after one tick of healing.
+    fn recover(&mut self, hp: f32) {
+        self.recovering = hp < 45.0 || (self.recovering && hp < 65.0);
+    }
+
     fn play(
         &mut self,
         s: &Scene,
@@ -260,10 +266,12 @@ impl Runner {
                 }
                 Job::Roam => {
                     cost = 0.02;
-                    spread = 10.0;
+                    spread = 13.0;
+                    self.recover(u.body.hp);
+                    let band = if self.recovering { 50.0 } else { 47.0 };
                     match closest {
-                        Some(e) if flat(e.pos - u.pos).length() <= 40.0 => {
-                            dir = skirmish(s, u, e, self.side);
+                        Some(e) if flat(e.pos - u.pos).length() <= band => {
+                            dir = skirmish(s, u, e, self.side, self.recovering);
                         }
                         Some(_) => travel = regroup(s, u),
                         None => travel = Some(Vec3::ZERO),
@@ -412,31 +420,78 @@ fn regroup(s: &Scene, u: &Unit) -> Option<Vec3> {
 
 /// Make room to react when hurt or outnumbered. Stay near a partner
 /// without standing so close that both must dodge the same threat.
-fn skirmish(s: &Scene, u: &Unit, e: &Seen, side: f32) -> Vec3 {
+fn skirmish(s: &Scene, u: &Unit, e: &Seen, side: f32, recovering: bool) -> Vec3 {
+    const SUPPORT: f32 = 37.0 * 37.0;
     let to = flat(e.pos - u.pos);
     let toward = to.normalize_or_zero();
     let others = s
         .foes
         .iter()
-        .filter(|f| f.e != e.e && f.age < 1.5 && f.pos.distance_squared(u.pos) < 36.0 * 36.0)
+        .filter(|f| f.e != e.e && f.age < 1.5 && f.pos.distance_squared(u.pos) < SUPPORT)
         .count();
     let support = s
         .allies
         .iter()
-        .filter(|f| f.e != u.e && f.pos.distance_squared(e.pos) < 36.0 * 36.0)
+        .filter(|f| f.e != u.e && f.pos.distance_squared(e.pos) < SUPPORT)
         .count();
     let odds = (others as f32 - support as f32).clamp(-1.0, 2.0);
-    let mut range = if u.body.hp < 45.0 { 46.0 } else { 28.0 };
-    range += if odds > 0.0 { odds * 6.0 } else { odds * 3.0 };
-    let mut drive = left(toward) * side + toward * ((to.length() - range) / 7.0).clamp(-2.0, 1.0);
+    let mut range = if recovering { 47.0 } else { 26.0 };
+    range += if odds > 0.0 { odds * 6.0 } else { odds * 6.5 };
+    let mut drive = left(toward) * side * 0.67 + toward * ((to.length() - range) / 7.0).clamp(-2.0, 1.4);
     let nearest = s.allies.iter().filter(|a| a.e != u.e).min_by(|a, b| {
         a.pos
             .distance_squared(u.pos)
             .total_cmp(&b.pos.distance_squared(u.pos))
     });
     if let Some(a) = nearest {
-        let delta = flat(a.pos - u.pos);
-        drive += delta.normalize_or_zero() * ((delta.length() - 16.0) / 12.0).clamp(-1.0, 1.0) * 0.8;
+        drive = regroup_with(drive, flat(a.pos - u.pos), toward, recovering, odds > 0.0);
     }
     drive.normalize_or_zero()
+}
+
+/// Close a gap to the nearest partner quickly when outnumbered. If
+/// wounded, prefer to meet them sideways or behind the current fight.
+fn regroup_with(mut drive: Vec3, delta: Vec3, toward: Vec3, recovering: bool, outnumbered: bool) -> Vec3 {
+    let distance = delta.length();
+    let partner = delta.normalize_or_zero();
+    drive += partner * ((distance - 17.0) / 12.0).clamp(-1.0, 1.0) * 1.31;
+    if distance <= 18.0 {
+        return drive;
+    }
+    let forward = partner.dot(toward).max(0.0);
+    let caution = if recovering { 0.9 } else { 0.21 };
+    let direction = (partner - toward * forward * caution).normalize_or(partner);
+    let urgency = if recovering || outnumbered { 1.0 } else { 0.53 };
+    drive + direction * ((distance - 18.0) / 14.0).min(1.0) * 1.3 * urgency
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wounded_runners_wait_for_a_margin_before_rejoining() {
+        let mut runner = Runner::default();
+        runner.recover(50.0);
+        assert!(!runner.recovering);
+        runner.recover(35.0);
+        assert!(runner.recovering);
+        runner.recover(50.0);
+        assert!(runner.recovering);
+        runner.recover(65.0);
+        assert!(!runner.recovering);
+    }
+
+    #[test]
+    fn partners_separate_up_close_but_rejoin_if_cut_off() {
+        let pull = |gap, healing, alone| regroup_with(Vec3::ZERO, gap, Vec3::X, healing, alone);
+        assert_eq!(pull(Vec3::ZERO, false, false), Vec3::ZERO);
+        assert!(pull(Vec3::Z * 6.0, false, false).z < 0.0);
+        assert_eq!(pull(Vec3::Z * 17.0, false, false), Vec3::ZERO);
+        let far = Vec3::new(25.0, 0.0, 25.0);
+        let urgent = pull(far, false, true);
+        let wounded = pull(far, true, true);
+        assert!(urgent.length() > pull(far, false, false).length());
+        assert!(wounded.z > urgent.z && wounded.x < urgent.x);
+    }
 }
