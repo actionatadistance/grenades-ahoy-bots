@@ -683,6 +683,11 @@ pub fn assault_pulse(view: &crate::core::brain::InfantryView, orders: &mut std::
 /// 4-12 -> 8-8; vs the house 8-0). 25m apart now: quartz's attack (its
 /// gun killed 1.75 a shell on the round-45 map) took 75 of 128 flags
 /// and 4 of 16 games at 16m, 40 and none at 25m (22m 67/1, 28m 61/1).
+/// Against quartz's new attack (it wraps round behind the flag, between
+/// it and our waves) every defence loses every flag; by the time it takes
+/// to 2/4/6 flags (8 seeds, 25000) these posts are still the slowest to
+/// break: 125/183/246s, `AS_ARC` 180 107/163/230, with `AS_R0` 12
+/// 112/162/226, `AS_GUARD` 6 (r 2.2) 107/177/239.
 pub fn spread_defense(view: &crate::core::brain::InfantryView, orders: &mut std::collections::BTreeMap<Entity, Order>, guards: &[Entity], stations: &crate::core::plugin::Stations) {
     let Some(a) = view.assault.filter(|a| a.winner.is_none()) else { return };
     let fi = a.front.min(a.flags.len() - 1);
