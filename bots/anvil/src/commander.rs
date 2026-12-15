@@ -349,6 +349,23 @@ pub fn conquest(b: &Board, rng: &mut Rng) -> Vec<(Entity, Order)> {
     // the enemy's own home, where his revives come up) lost them.
     let k = knob(b.team, "CQ_TARGETS", 4.0) as usize;
     targets.truncate(k.max(1));
+    // DEFEND (`CQ_DEFEND` m): a point of ours with one of his seen within
+    // that is a target too (first in line) — a man on it contests it,
+    // and it can't flip. Against quartz's new version it took our points
+    // at 0.97 a point-minute held, we took its at 0.30: nobody of ours
+    // ever went back to a point once it was taken, and static guards
+    // (`CQ_GUARD`) lost — they thinned the attack where nothing came.
+    let defend = knob(b.team, "CQ_DEFEND", 0.0);
+    if defend > 0.0 {
+        let threatened: Vec<Vec3> = ours
+            .iter()
+            .filter(|p| b.enemies.iter().any(|e| e.age < 3.0 && flat(e.pos, **p) < defend))
+            .copied()
+            .collect();
+        for p in threatened.into_iter().rev() {
+            targets.insert(0, p);
+        }
+    }
     let mut sent = vec![0usize; targets.len()];
     // CONTESTED FIRST (`CQ_CONTEST`): a point much nearer our home than
     // his (by `CQ_SAFE`) is ours for one runner — he can't get there
