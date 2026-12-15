@@ -193,7 +193,9 @@ pub fn koth(b: &Board, rng: &mut Rng) -> Vec<(Entity, Order)> {
             // on the flag itself, the ring at 8-13m only met attackers
             // already within a dash of it; the sparring partner's holders
             // met them 10-45m out. Hold vs quartz 2312 -> 3282, 1733 ->
-            // 3606 over 32 games (22/36m 2519; vs the house 8-0).
+            // 3606 over 32 games (22/36m 2519; vs the house 8-0). Vs the
+            // new quartz, 64 games, seeds 26000, by the rate it takes our
+            // hill per minute held: 18/30 1.63, 24/36 1.79, 28/40 1.71.
             // (`K_DYN`: rings drawn in toward the flag while the nearest
             // enemy is close to it — just after a capture the fight is at
             // the flag, and posts 18-30m out walked the takers off it. Off:

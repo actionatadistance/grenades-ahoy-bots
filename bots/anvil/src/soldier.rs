@@ -776,6 +776,18 @@ pub fn think(
                 && view.team == 1
                 && matches!(order, Order::Hold { at } if Vec2::new(at.x - pos.x, at.z - pos.z).length() < guard_dash
                     && objectives.iter().any(|o| Vec2::new(o.x - at.x, o.z - at.z).length() < 3.0)));
+        // So does the KOTH owner's man posted on the flag, from off his
+        // leash to `K_SENTRY_DASH` m (on it he keeps the dodge inside the
+        // circle): holding against quartz our flag stood uncovered 9.1
+        // times a minute to its 4.9, and 26 of our gaps (its 6) ran 4-8s
+        // while the next man came in dodging and hopping off the lobs.
+        // (Off: vs quartz, 64 games, seeds 26000, it took our hill 1.63
+        // -> 1.97 times a minute held at 15m, 1.91 at 25m; held 110 ->
+        // 97 / 91 min. The dodge is what brings him in alive.)
+        let sentry_dash = if holding { super::knob(view.team, "K_SENTRY_DASH", 0.0) } else { 0.0 };
+        let on_flag = on_flag
+            || matches!(order, Order::Hold { at } if (leash..sentry_dash).contains(&Vec2::new(at.x - pos.x, at.z - pos.z).length())
+                && objectives.iter().any(|o| Vec2::new(o.x - at.x, o.z - at.z).length() < 3.0));
         if dodge_mode >= 2.0 && !zombie && !at_post && !on_flag {
             // DODGE 2: every live grenade flown to its burst; each way he
             // could run (16 and standing) flown too, with the ground's
@@ -1491,6 +1503,8 @@ fn decide(
     let fear_r = super::knob(f.team, "POST_FEAR_R", leash).max(leash);
     // (An assault defender called to the flag's guard doesn't hop either.)
     let fear_r = if assault.is_some() && f.team == 1 { fear_r.max(super::knob(f.team, "AS_GUARD_DASH", 0.0)) } else { fear_r };
+    // (Nor the KOTH owner's man coming in to the flag, `K_SENTRY_DASH`.)
+    let fear_r = if koth.is_some_and(|k| k.owner == Some(f.team)) { fear_r.max(super::knob(f.team, "K_SENTRY_DASH", 0.0)) } else { fear_r };
     let leashed = matches!(order, Order::Hold { at } if Vec2::new(at.x - pos.x, at.z - pos.z).length() < fear_r && objective_at(at));
     let mut dd = if bot.manning || gunning || diving || leashed || !fear { 0.0 } else { ai_cfg::FEAR_RADIUS * courage };
     for (gp, fuse) in dangers {
