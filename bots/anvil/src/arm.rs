@@ -124,6 +124,10 @@ pub struct Arm<'a> {
     /// gap nobody steps into, and the screen we stopped throwing at
     /// killed the attack.)
     pub siege: Option<(Vec3, f32)>,
+    /// Only a thrower this near the flag sieges it (`ARM_SIEGE_R` m): the
+    /// men far out keep throwing at his screen, which was the cost above,
+    /// while the ones within a dash or two work the man on it.
+    pub siege_r: f32,
     /// What each enemy has left (`infantry::est`), and how much more a
     /// throw that could finish him is worth (x1+`finish` when it does
     /// all he has left).
@@ -232,7 +236,9 @@ impl Arm<'_> {
             .filter(|f| (NEAR..self.reach + 2.5).contains(&Vec2::new(f.pos.x - pos.x, f.pos.z - pos.z).length()))
             .collect();
         near.sort_by(|a, b| a.pos.distance_squared(pos).total_cmp(&b.pos.distance_squared(pos)));
-        let on_hill = |f: &Seen| self.siege.is_some_and(|(o, _)| Vec2::new(f.pos.x - o.x, f.pos.z - o.z).length() < 4.0);
+        let on_hill = |f: &Seen| {
+            self.siege.is_some_and(|(o, _)| Vec2::new(f.pos.x - o.x, f.pos.z - o.z).length() < 4.0 && Vec2::new(pos.x - o.x, pos.z - o.z).length() < self.siege_r)
+        };
         let hill: Vec<&Seen> = near.iter().skip(6).filter(|f| on_hill(f)).copied().collect();
         near.truncate(6);
         near.extend(hill);

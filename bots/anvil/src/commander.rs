@@ -427,7 +427,11 @@ pub fn conquest(b: &Board, rng: &mut Rng) -> Vec<(Entity, Order)> {
     // at 0.97 a point-minute held, we took its at 0.30: nobody of ours
     // ever went back to a point once it was taken, and static guards
     // (`CQ_GUARD`) lost — they thinned the attack where nothing came.
-    let defend = knob(b.team, "CQ_DEFEND", 0.0);
+    // At the league's size (32 a side; at 16 everything lost to it) vs
+    // quartz, 16 seeds both ways a set: off 18-14 / 18-14 / 19-13
+    // (score 0.97 / 0.96 / 1.00), 30m 19-13 / 19-13 / 21-11 (1.09 /
+    // 1.05 / 1.08); 20m 20-12 (1.04), 45m 18-14 (0.98); vs spiral 16-0.
+    let defend = knob(b.team, "CQ_DEFEND", 30.0);
     if defend > 0.0 {
         let threatened: Vec<Vec3> = ours
             .iter()

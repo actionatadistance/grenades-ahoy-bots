@@ -274,6 +274,7 @@ pub fn think(
             .filter(|k| k.winner.is_none() && k.owner.is_some_and(|o| o != view.team))
             .map(|k| (k.flag_pos, super::knob(view.team, "ARM_SIEGE", 0.0)))
             .filter(|s| s.1 > 0.0),
+        siege_r: super::knob(view.team, "ARM_SIEGE_R", 999.0),
         est: Some(est).filter(|_| super::knob(view.team, "ARM_FINISH", 0.0) > 0.0),
         finish: super::knob(view.team, "ARM_FINISH", 0.0),
         // At the chest: a pass within 1.3m trips the proximity fuse, and a
