@@ -575,7 +575,31 @@ pub fn think(
                     let away = away.normalize_or(Vec2::X);
                     let lim = terrain.half() - 6.0;
                     let t = Vec3::new((pos.x + away.x * 20.0).clamp(-lim, lim), 0.0, (pos.z + away.y * 20.0).clamp(-lim, lim));
-                    bot.move_target = Some(t);
+                    // FALL BACK ON A MATE (`HURT_MATE` m): against the new
+                    // quartz 27% of our dead died backing off (its 16%), and
+                    // its men killed ours at even odds where ours killed its
+                    // only outnumbering them — a wounded man makes for the
+                    // nearest fit mate behind him (within the knob's reach)
+                    // rather than straight away into the open.
+                    let reach = super::knob(view.team, "HURT_MATE", 0.0);
+                    let mate = (reach > 0.0)
+                        .then(|| {
+                            mates
+                                .iter()
+                                .filter(|m| m.alive && m.e != entity)
+                                .filter(|m| view.units.iter().any(|u| u.e == m.e && u.body.hp >= 70.0))
+                                .filter(|m| {
+                                    let d = Vec2::new(m.pos.x - pos.x, m.pos.z - pos.z);
+                                    d.length() < reach && d.normalize_or_zero().dot(away) > 0.0
+                                })
+                                .min_by(|a, b| a.pos.distance_squared(pos).total_cmp(&b.pos.distance_squared(pos)))
+                                .map(|m| m.pos)
+                        })
+                        .flatten();
+                    bot.move_target = Some(match mate {
+                        Some(m) if Vec2::new(m.x - pos.x, m.z - pos.z).length() > 4.0 => Vec3::new(m.x, 0.0, m.z),
+                        _ => t,
+                    });
                     bot.route.clear();
                 }
             }
