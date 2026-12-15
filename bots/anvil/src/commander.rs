@@ -611,7 +611,12 @@ pub fn assault_attack(view: &crate::core::brain::InfantryView, orders: &mut std:
     if n == 0 {
         return;
     }
-    let divers = ((n as f32 * knob(view.team, "AS_DIVE", 0.35)).round() as usize).max(3).min(n);
+    // (`AS_DIVE` 0.2 of the men: with the ring wrapping the flag, fewer
+    // divers and more of the ring took it faster — vs quartz's defence,
+    // wins and mean time to 6 flags, 0.35 -> 0.2: seeds 25000 15/16 307s
+    // -> 16/16 269s, 26000 15/16 281s -> 16/16 252s, 27000 15/16 299s ->
+    // 16/16 260s, 20150 8/8 284s -> 8/8 274s; vs spiral 8/8, 137 -> 130s.)
+    let divers = ((n as f32 * knob(view.team, "AS_DIVE", 0.2)).round() as usize).max(3).min(n);
     for _ in 0..divers {
         let Some(m) = take(&mut men, fp, |o| matches!(o, Order::Push { to, dive: true } if flat(*to, fp) < 0.5)) else { break };
         orders.insert(m.0, Order::Push { to: fp, dive: true });

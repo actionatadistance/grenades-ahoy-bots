@@ -778,10 +778,18 @@ pub fn think(
         } else {
             super::knob(view.team, "DASH_R", 0.0)
         };
+        // (`K_ATT_WEAK` hp: a KOTH contender also goes when every man of
+        // his on the flag is that worn by our picture's reckoning (`est`)
+        // — on the take traces quartz's runner set off from ~45m some 10s
+        // before the flag opened and arrived as its fire dropped our
+        // sentry, while ours waited for an open flag that its next man
+        // covered again in about a second.)
+        let weak = if contender { super::knob(view.team, "K_ATT_WEAK", 0.0) } else { 0.0 };
+        let holds_it = |e: &crate::core::brain::Seen| weak <= 0.0 || est.get(&e.e).map_or(true, |h| h.0 >= weak);
         let on_flag = on_flag
             || matches!(order, Order::Push { to, dive: true } if Vec2::new(to.x - pos.x, to.z - pos.z).length() < dash_r
                 && objectives.iter().any(|o| Vec2::new(o.x - to.x, o.z - to.z).length() < 3.0)
-                && !foes.iter().any(|e| e.alive && e.age < 1.5 && Vec2::new(e.pos.x - to.x, e.pos.z - to.z).length() < 4.5));
+                && !foes.iter().any(|e| e.alive && e.age < 1.5 && Vec2::new(e.pos.x - to.x, e.pos.z - to.z).length() < 4.5 && holds_it(e)));
         // A DEFENDER called to the front flag's guard (`AS_GUARD_DASH` m
         // of his post) runs to it through whatever is falling: the flag
         // flips only on a touch nobody of ours contests.
