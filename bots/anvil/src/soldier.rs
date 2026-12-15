@@ -712,6 +712,9 @@ pub fn think(
             super::knob(view.team, "K_ATT_DASH", 15.0)
         } else if asx.is_some() && view.team == 0 {
             super::knob(view.team, "AS_DASH", 15.0)
+        } else if cq.is_some() {
+            // (`CQ_DASH`: a conquest diver's, onto an open point.)
+            super::knob(view.team, "CQ_DASH", 0.0)
         } else {
             super::knob(view.team, "DASH_R", 0.0)
         };
@@ -719,6 +722,15 @@ pub fn think(
             || matches!(order, Order::Push { to, dive: true } if Vec2::new(to.x - pos.x, to.z - pos.z).length() < dash_r
                 && objectives.iter().any(|o| Vec2::new(o.x - to.x, o.z - to.z).length() < 3.0)
                 && !foes.iter().any(|e| e.alive && e.age < 1.5 && Vec2::new(e.pos.x - to.x, e.pos.z - to.z).length() < 4.5));
+        // A DEFENDER called to the front flag's guard (`AS_GUARD_DASH` m
+        // of his post) runs to it through whatever is falling: the flag
+        // flips only on a touch nobody of ours contests.
+        let guard_dash = super::knob(view.team, "AS_GUARD_DASH", 0.0);
+        let on_flag = on_flag
+            || (asx.is_some()
+                && view.team == 1
+                && matches!(order, Order::Hold { at } if Vec2::new(at.x - pos.x, at.z - pos.z).length() < guard_dash
+                    && objectives.iter().any(|o| Vec2::new(o.x - at.x, o.z - at.z).length() < 3.0)));
         if dodge_mode >= 2.0 && !zombie && !at_post && !on_flag {
             // DODGE 2: every live grenade flown to its burst; each way he
             // could run (16 and standing) flown too, with the ground's
@@ -1432,6 +1444,8 @@ fn decide(
     // KOTH hold trace a blast put the sentry 3.5m out, past the leash,
     // and the next lob hopped him 12m from the flag.)
     let fear_r = super::knob(f.team, "POST_FEAR_R", leash).max(leash);
+    // (An assault defender called to the flag's guard doesn't hop either.)
+    let fear_r = if assault.is_some() && f.team == 1 { fear_r.max(super::knob(f.team, "AS_GUARD_DASH", 0.0)) } else { fear_r };
     let leashed = matches!(order, Order::Hold { at } if Vec2::new(at.x - pos.x, at.z - pos.z).length() < fear_r && objective_at(at));
     let mut dd = if bot.manning || gunning || diving || leashed || !fear { 0.0 } else { ai_cfg::FEAR_RADIUS * courage };
     for (gp, fuse) in dangers {
