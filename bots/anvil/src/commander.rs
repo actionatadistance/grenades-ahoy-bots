@@ -342,7 +342,13 @@ pub fn conquest(b: &Board, rng: &mut Rng) -> Vec<(Entity, Order)> {
     // and round until everyone has one.
     let centre = men.iter().fold(Vec3::ZERO, |a, m| a + m.1) / men.len().max(1) as f32;
     let mut targets = theirs.clone();
-    targets.sort_by(|a, z| flat(*a, centre).total_cmp(&flat(*z, centre)));
+    // SOFT POINTS FIRST (`CQ_SOFT` m a man): a point with his men seen
+    // round it (40m, fresh) counts that much farther per man — our men
+    // went for the nearest points whoever held them, and their arms sat
+    // idle 26-30% of the time with the nearest enemy 60m+ off.
+    let soft = knob(b.team, "CQ_SOFT", 0.0);
+    let held_by = |p: &Vec3| b.enemies.iter().filter(|e| e.age < 3.0 && flat(e.pos, *p) < 40.0).count() as f32;
+    targets.sort_by(|a, z| (flat(*a, centre) + soft * held_by(a)).total_cmp(&(flat(*z, centre) + soft * held_by(z))));
     // Only the nearest `CQ_TARGETS` points at a time: the trace showed
     // the opening decided by who wins the clashes at the neutral points
     // between the homes — a few men at each of six points (the far ones
