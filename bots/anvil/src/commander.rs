@@ -533,7 +533,10 @@ pub fn deathmatch(b: &Board, _rng: &mut Rng) -> Vec<(Entity, Order)> {
     // toward his, so the men fight within reach of each other. With the
     // soldiers' `ODDS` fallback, vs quartz 55-66-7 -> 76-48-4 over 128
     // games; 40m 32-28-4 against 25m's 40-23-1 on the same 64.)
-    let group = knob(b.team, "TDM_GROUP", 25.0);
+    // (15m against quartz's new TDM, 96 games a set: 25m 47-42-7 (1.02,
+    // seeds 28000) / 55-35-6 (1.06, 29000), 15m 55-40-1 (1.05) /
+    // 59-34-3 (1.08); 10m 49-40-7 (1.05), 35m 45-46-5 (1.00).)
+    let group = knob(b.team, "TDM_GROUP", 15.0);
     if group > 0.0 && !b.men.is_empty() {
         let ours = b.men.iter().fold(Vec3::ZERO, |a, m| a + m.1) / b.men.len() as f32;
         around = ours + (around - ours).clamp_length_max(group);
