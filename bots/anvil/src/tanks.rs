@@ -371,6 +371,10 @@ impl Company {
                         // holding the company's range (a knocked-out hull is
                         // the enemy's score). Vs quartz 8-8 -> 8-8, 3-13 ->
                         // 5-11; vs the house 12-4 -> 14-2, 12-4 -> 13-3.
+                        // (Vs quartz 2f0b341, 16 seeds both ways at 25000 /
+                        // 26000, base 9-23 / 13-19: no hurt retreat 4-28 /
+                        // 8-24, range 260 11-21 / 6-26, under 120hp 8-23-1
+                        // / 9-22-1.)
                         let want = if h.hp < knob(view.team, "T_HURT", 200.0) { knob(view.team, "T_HURT_RANGE", 380.0) } else { knob(view.team, "T_RANGE", RANGE_WANT) };
                         // Never closer than that, but no closing in from
                         // farther out either (`T_CLOSE`): the sparring

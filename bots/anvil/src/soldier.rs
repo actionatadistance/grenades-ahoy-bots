@@ -737,7 +737,10 @@ pub fn think(
         // dodges at 20m and hovers 12-17m out while quartz's runs in, but
         // a race won is retaken within seconds; the 24 of 64 league-seed
         // games where we never touch the flag (its hold unbroken for 300s,
-        // on maps like 20200 / 20206 both ways) are the attack's to fix.)
+        // on maps like 20200 / 20206 both ways) are the attack's to fix.
+        // Against quartz 2f0b341 (64 games, 26000): 0-64 either way; we take
+        // its hill 0.08 times a minute held (0.62 against its last), races
+        // won 9 -> 23 with these, and it takes ours 2.99 -> 6.48 / min.)
         let hold_r = if race { super::knob(view.team, "K_RACE_HOLD", 0.0) } else { super::knob(view.team, "DODGE_HOLD_R", 0.0) };
         // So is a conquest point nobody holds yet (`CQ_RACE_HOLD` m): on
         // the opening trace our runners for the centre stood 17-21m out
