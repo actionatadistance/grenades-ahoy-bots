@@ -1178,6 +1178,8 @@ fn hunt(
     // survivor's distance from the horde round us against our own — so he
     // goes down fast and gets up inside the squad. Vs the house squad, 32
     // seeds: the house horde (nearest man each) won 13, focus 1.5 won 19.
+    // (With the dodge, vs the house squad, nodes it secured over 16 seeds
+    // (20170): 1.5 4.2, 0 4.6, 3 4.6.)
     let focus = super::knob(f.team, "Z_FOCUS", 1.5);
     let pack: Vec<Vec3> = snapshot
         .iter()
@@ -1223,7 +1225,8 @@ fn hunt(
     // alone from 25-40m out was the only thing the sparring partner's
     // squad ever met, and it never took a bite. (Off: lurking 12 or 20m,
     // 0 bites in 8 games against it where charging took 3 in 4 — its
-    // squad still found and killed the lurkers.)
+    // squad still found and killed the lurkers. With the dodge, vs the
+    // house squad, 16 seeds: 4.2 nodes secured -> 14.8 at 15m, 9.8 at 25m.)
     let lurk = super::knob(f.team, "Z_LURK", 0.0);
     if lurk > 0.0 && !climber && d > lurk {
         bot.move_target = None;
