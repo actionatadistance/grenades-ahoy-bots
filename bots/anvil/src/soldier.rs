@@ -803,7 +803,15 @@ pub fn think(
         let on_flag = on_flag
             || matches!(order, Order::Hold { at } if (leash..sentry_dash).contains(&Vec2::new(at.x - pos.x, at.z - pos.z).length())
                 && objectives.iter().any(|o| Vec2::new(o.x - at.x, o.z - at.z).length() < 3.0));
-        if dodge_mode >= 2.0 && !zombie && !at_post && !on_flag {
+        // THE HORDE DODGES TOO (`Z_DODGE`): against the house squad, same
+        // seed, our horde lost 296 zombies to the sparring partner's 88 and
+        // let the squad through 15 nodes to its 3 (in the league it holds
+        // the house to 2-3, ours to 5-15). Vs the house squad, 16 seeds a
+        // set: nodes secured 9.8 -> 4.6 (seeds 20170), 9.6 -> 4.6 (25000);
+        // zombies down 201 -> 96, 189 -> 93. Vs quartz's squad still 15 of
+        // 15 either way (zombies down 296 -> 181).
+        let zdodge = zombie && super::knob(view.team, "Z_DODGE", 1.0) > 0.0;
+        if dodge_mode >= 2.0 && (!zombie || zdodge) && !at_post && !on_flag {
             // DODGE 2: every live grenade flown to its burst; each way he
             // could run (16 and standing) flown too, with the ground's
             // acceleration and the walls; the way that takes the least
@@ -1151,7 +1159,11 @@ fn hunt(
     bot.lining_up = false;
     bot.look_pitch = 0.0;
     bot.shamble = false;
-    let climber = *bot.climber.get_or_insert_with(|| rng.chance(zcfg::CLIMBERS));
+    // NO ROOF AMBUSHES (`Z_CLIMBERS`, the share that takes to the roofs;
+    // the house's half): on the trace against the house squad 40 climbs
+    // made 13 leaps. With the dodge, vs the house squad 4.6 -> 4.2 / 4.0
+    // nodes secured on two 16-seed sets; alone, level.
+    let climber = *bot.climber.get_or_insert_with(|| rng.chance(super::knob(f.team, "Z_CLIMBERS", 0.0)));
     // FOCUS (`Z_FOCUS`): the pack converges on one man — weighing each
     // survivor's distance from the horde round us against our own — so he
     // goes down fast and gets up inside the squad. Vs the house squad, 32
