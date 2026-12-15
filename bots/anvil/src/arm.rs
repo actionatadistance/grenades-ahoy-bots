@@ -133,7 +133,8 @@ pub struct Arm<'a> {
     pub siege_r: f32,
     /// What each enemy has left (`infantry::est`), and how much more a
     /// throw that could finish him is worth (x1+`finish` when it does
-    /// all he has left).
+    /// all he has left). (TDM vs quartz 3b64c20, 16 seeds both ways, base
+    /// 0-32 (kills 0.72): 1 6-26 (0.80), 3 1-31 (0.73).)
     pub est: Option<&'a std::collections::BTreeMap<Entity, (f32, f32)>>,
     pub finish: f32,
     /// Height over his feet the arc ends at (0.3: the ground; 0.9: the
@@ -155,7 +156,10 @@ pub struct Arm<'a> {
     /// last hurt, and any hurt starts the 6s again — the sparring partner
     /// healed 71% of what it took (anvil 49%). A man our picture has
     /// hurt (`est`) and left alone 3s or more is worth `deny` more, and
-    /// any throw that can touch him goes (no `min_value`).
+    /// any throw that can touch him goes (no `min_value`). (Off: TDM vs
+    /// quartz 3b64c20, whose wounded stay out at 47m till 65hp, 16 seeds
+    /// both ways, base kills 0.72: 1 0.60, 3 0.38 — every round went
+    /// after a man walking away.)
     pub deny: f32,
     /// The picture's estimate of each enemy (hp, when last hurt), read
     /// for `deny` whether or not `finish` is on.
@@ -164,7 +168,8 @@ pub struct Arm<'a> {
     /// a man restarts his 6s regen clock, so a throw at one our picture
     /// has hurt is also worth the regen it would cost him (the time since
     /// his last hurt, up to 6s, at the engine's rate; never more than he's
-    /// missing) times the chance it reaches him at all.
+    /// missing) times the chance it reaches him at all. (Off: TDM vs
+    /// quartz 3b64c20, base kills 0.72: 1 0.64, 3 0.53.)
     pub touch: f32,
     /// GUN CREWS (`ARM_GUNNER`, 5): the men seated at rocket mounts, and
     /// how much more one of them is worth (x1+w) — in assault 29% of the
@@ -173,6 +178,19 @@ pub struct Arm<'a> {
     /// of 320 flags); 8: 33 (307), with one seed collapsing to 1 flag.
     pub gunners: &'a [Entity],
     pub gunner_w: f32,
+    /// COUNTER-PURSUIT (`ARM_PROTECT`): where our wounded men are, and how
+    /// much more an enemy running one of them down is worth (x1+w) — one
+    /// within `protect_r` closing on him at 1 m/s or more. Against
+    /// quartz's 6b25c62 a quarter of our wounded died before they healed
+    /// (a fifth against its 2f0b341), 40% of our dead were getting away
+    /// from the nearest enemy, and 71% of the grenades that finished them
+    /// came from men closing in on them. (Off: TDM vs its 3b64c20, 16
+    /// seeds both ways, base 0-32 (kills 0.72): w 2 4-26-2 (0.76), 5
+    /// 2-29-1 (0.71), 10 3-29 (0.72); within 35m 1-31 (0.59); for men
+    /// under 75hp 0-32 (0.65).)
+    pub wounded: &'a [Vec3],
+    pub protect: f32,
+    pub protect_r: f32,
 }
 
 /// Why a ready arm held (diagnostics, `ARM_TRACE`).
@@ -278,6 +296,12 @@ impl Arm<'_> {
                 continue;
             }
             let herded = self.herd > 0.0 && self.pending.iter().any(|(e, _, at)| *e == foe.e && *at > self.clock);
+            let pursuing = self.protect > 0.0
+                && self.wounded.iter().any(|w| {
+                    let d = Vec2::new(w.x - foe.pos.x, w.z - foe.pos.z);
+                    let l = d.length();
+                    l < self.protect_r && l > 0.5 && Vec2::new(foe.vel.x, foe.vel.z).dot(d / l) > 1.0
+                });
             let left = self.est.and_then(|m| m.get(&foe.e)).map_or(fcfg::HP, |e| e.0);
             let value = raw
                 * self.objective.map_or(1.0, |(o, w)| 1.0 + w * (1.0 - Vec2::new(foe.pos.x - o.x, foe.pos.z - o.z).length() / 25.0).max(0.0))
@@ -285,7 +309,8 @@ impl Arm<'_> {
                 * if herded { 1.0 + self.herd } else { 1.0 }
                 * if hurt { 1.0 + self.deny } else { 1.0 }
                 * if self.gunner_w > 0.0 && self.gunners.contains(&foe.e) { 1.0 + self.gunner_w } else { 1.0 }
-                * if sieged { 1.0 + self.siege.map_or(0.0, |s| s.1) } else { 1.0 };
+                * if sieged { 1.0 + self.siege.map_or(0.0, |s| s.1) } else { 1.0 }
+                * if pursuing { 1.0 + self.protect } else { 1.0 };
             if best.as_ref().is_some_and(|b| b.value >= value) {
                 continue;
             }

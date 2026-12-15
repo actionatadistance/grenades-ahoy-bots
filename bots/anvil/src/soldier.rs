@@ -243,6 +243,8 @@ pub fn think(
         .filter_map(|em| em.occupant)
         .filter(|o| !view.units.iter().any(|u| u.e == *o))
         .collect();
+    let protect_hp = super::knob(view.team, "ARM_PROTECT_HP", 60.0);
+    let wounded: Vec<Vec3> = view.units.iter().filter(|u| u.body.alive && !u.zombie && u.body.hp < protect_hp).map(|u| u.pos).collect();
     let arm = super::arm::Arm {
         terrain: view.terrain,
         blocks: view.blocks,
@@ -299,6 +301,9 @@ pub fn think(
         touch: super::knob(view.team, "ARM_TOUCH", 0.0),
         gunners: &gunners,
         gunner_w: super::knob(view.team, "ARM_GUNNER", 5.0),
+        wounded: &wounded,
+        protect: super::knob(view.team, "ARM_PROTECT", 0.0),
+        protect_r: super::knob(view.team, "ARM_PROTECT_R", 25.0),
     };
     // Every touch point in play (KOTH flag, conquest points, the assault front).
     let objectives: Vec<Vec3> = view
@@ -660,7 +665,18 @@ pub fn think(
             let r = super::knob(view.team, "ODDS_R", 35.0);
             let them: Vec<Vec3> = foes.iter().filter(|e| e.alive && e.age < 3.0 && Vec2::new(e.pos.x - pos.x, e.pos.z - pos.z).length() < r).map(|e| e.pos).collect();
             let us = mates.iter().filter(|m| m.alive && m.e != entity && Vec2::new(m.pos.x - pos.x, m.pos.z - pos.z).length() < r).count() + 1;
-            if them.len() as f32 >= us as f32 + odds {
+            // ...and before it comes to that (`ALONE` m): a man in a fight
+            // with no mate that near makes for the nearest one too. Against
+            // quartz's 6b25c62 our dead were alone or outnumbered in the
+            // frames before they fell — one of ours against an arc of four
+            // to six of its men 20-35m out — while in an even one against
+            // one its men took 40% more damage than ours. (Off: vs it, 16
+            // seeds both ways, base 0-32 (kills 0.72): 20m 1-31 (0.69),
+            // 30m 1-31 (0.75). `ODDS` 0 4-28 (0.75), 2 2-30 (0.76),
+            // `ODDS_R` 25 3-28-1 (0.77).)
+            let alone = super::knob(view.team, "ALONE", 0.0);
+            let lonely = alone > 0.0 && !them.is_empty() && !mates.iter().any(|m| m.alive && m.e != entity && Vec2::new(m.pos.x - pos.x, m.pos.z - pos.z).length() < alone);
+            if them.len() as f32 >= us as f32 + odds || lonely {
                 let near: Vec<Vec3> = mates.iter().filter(|m| m.alive && m.e != entity && Vec2::new(m.pos.x - pos.x, m.pos.z - pos.z).length() < 80.0).map(|m| m.pos).collect();
                 let to = if let Some(m) = near.iter().min_by(|a, b| a.distance_squared(pos).total_cmp(&b.distance_squared(pos))) {
                     *m
@@ -1824,6 +1840,21 @@ fn decide(
         Order::Man { .. } => pos,
     };
     let my_anchor_d = ((anchor.x - pos.x).powi(2) + (anchor.z - pos.z).powi(2)).sqrt();
+    // FIGHT AS A BODY (`TDM_LEASH` m): a skirmisher strays no farther than
+    // this from the side's point (the commander's `TDM_GROUP` anchor) to
+    // chase a fight — past it he makes back for the point, throwing on
+    // the way. Against quartz's 6b25c62 our men fought spread man by man
+    // (the frames before our deaths: one of ours, no mate in sight, an
+    // arc of four to six of its men 20-35m out), every local rule on top
+    // of that level or worse (kills 0.59-0.78 of its, 0.72 without).
+    // (Off: worse still, 16 seeds both ways — 15m 0-31-1 (0.63), 20m
+    // 1-30-1 (0.66), 30m 3-28-1 (0.70); with `ALONE` 25 0.62, with
+    // `TDM_GROUP` 8 0.65.)
+    let tdm_leash = super::knob(f.team, "TDM_LEASH", 0.0);
+    let leashed_back = tdm_leash > 0.0 && matches!(order, Order::Skirmish { .. }) && my_anchor_d > tdm_leash;
+    if leashed_back {
+        bot.move_target = Some(Vec3::new(anchor.x, 0.0, anchor.z));
+    }
 
     // ADVANCE UNDER FIRE: an assault attacker on a Push keeps running his
     // ordered path (the two-leg banzai) and throws on the move — he does
@@ -1851,6 +1882,7 @@ fn decide(
         && (post_return == 1.0 || (post_return >= 2.0 && objective_at(at))));
     let pressing = matches!(order, Order::Push { dive: true, .. })
         || returning
+        || leashed_back
         || (assault.is_some()
             && ((f.team == 0 && matches!(order, Order::Push { .. })) || (f.team == 1 && my_anchor_d > 40.0)));
 
@@ -2092,18 +2124,26 @@ fn decide(
         }
     }
 
-    if !has_los && ed > prefs.lob_range {
+    // NO LONE ADVANCE (`TDM_REIN` m): past this from the side's point a
+    // skirmisher closes on nobody — he strafes or gives ground, but he
+    // doesn't walk out ahead of his mates into their pairs (`TDM_LEASH`
+    // walked him back and lost: the walk back was the exposure).
+    let rein = super::knob(f.team, "TDM_REIN", 0.0);
+    let reined = rein > 0.0 && matches!(order, Order::Skirmish { .. }) && my_anchor_d > rein;
+    if !has_los && ed > prefs.lob_range && !reined {
         // Can't even lob from here; push toward the enemy to regain an angle.
         bot.move_target = Some(Vec3::new(
             (pos.x + epos.x) * 0.5 + rng.range(-4.0, 4.0),
             0.0,
             (pos.z + epos.z) * 0.5 + rng.range(-4.0, 4.0),
         ));
-    } else if ed > prefs.pref_max {
+    } else if ed > prefs.pref_max && !reined {
         bot.move_target = Some(Vec3::new(epos.x, 0.0, epos.z));
     } else if ed < prefs.pref_min {
         let away = Vec3::new(pos.x - epos.x, 0.0, pos.z - epos.z).normalize_or_zero();
         bot.move_target = Some(pos + away * 12.0);
+    } else if reined && !has_los {
+        bot.move_target = None;
     } else if has_los && (bot.move_target.is_none() || rng.chance(0.35)) {
         let px = -(epos.z - pos.z) / ed;
         let pz = (epos.x - pos.x) / ed;
