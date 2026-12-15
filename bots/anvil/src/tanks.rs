@@ -57,6 +57,8 @@ struct Enemy {
     /// His heading then, and how fast it was turning (rad/s).
     yaw: f32,
     yaw_rate: f32,
+    /// The last few seconds of sightings (time, where).
+    hist: Vec<(f32, Vec3)>,
 }
 
 impl Enemy {
@@ -139,7 +141,32 @@ impl Company {
                     let gap = at - en.at;
                     let v = (s.pos - en.pos) / gap;
                     let v = Vec3::new(v.x, 0.0, v.z);
-                    if gap < 3.0 && v.length() < tcfg::SPEED * 2.0 {
+                    en.hist.push((at, s.pos));
+                    en.hist.retain(|(t, _)| *t >= at - 4.0);
+                    // COURSE MADE GOOD (`T_VEL` 1): his velocity is where he
+                    // got to over the last `T_VEL_W` s of sightings, not his
+                    // heading. On the hull tracks against quartz 2f0b341
+                    // (0.5s samples, 32 games) his heading barely predicts
+                    // where he is 4.5s on (21.0m off, where he was 21.8m);
+                    // half his last second's course 17.7m. Our rounds' aim
+                    // error at 200-325m was the whole of his motion in the
+                    // flight (23.5m vs 22.7m moved) to its 0.82 of ours.
+                    // (Off: off the company's sightings it led worse than
+                    // the heading — 32 games at 25000, base 9 wins: 1s at
+                    // 0.5 of the lead 7, 2s 2, 1s at 0.75 10.)
+                    let course = knob(view.team, "T_VEL", 0.0) > 0.0;
+                    if course {
+                        let w = knob(view.team, "T_VEL_W", 1.0);
+                        let from = en.hist.iter().rev().find(|(t, _)| *t <= at - w).or(en.hist.first()).copied();
+                        en.vel = match from {
+                            Some((t0, p0)) if at - t0 >= 0.4 => {
+                                let c = (s.pos - p0) / (at - t0);
+                                let c = Vec3::new(c.x, 0.0, c.z);
+                                if c.length() < tcfg::SPEED * 2.0 { c } else { Vec3::ZERO }
+                            }
+                            _ => Vec3::ZERO,
+                        };
+                    } else if gap < 3.0 && v.length() < tcfg::SPEED * 2.0 {
                         let k = (gap / 1.0).min(1.0) * 0.7;
                         // HEADING (`T_HEADING`): a hull goes where its nose
                         // points, so the way he's going is his heading now;
@@ -170,7 +197,7 @@ impl Company {
                 }
                 Some(_) => {}
                 None => {
-                    self.enemies.insert(s.entity, Enemy { pos: s.pos, at, vel: Vec3::ZERO, hp: tcfg::HP, yaw: s.yaw, yaw_rate: 0.0 });
+                    self.enemies.insert(s.entity, Enemy { pos: s.pos, at, vel: Vec3::ZERO, hp: tcfg::HP, yaw: s.yaw, yaw_rate: 0.0, hist: vec![(at, s.pos)] });
                 }
             }
         }
@@ -232,6 +259,10 @@ impl Company {
                     // quartz 5-10-1 -> 8-8, 3-13 -> 5-11, vs the house
                     // unchanged 14-2, 12-4 (16 seeds both ways each). Half
                     // the lead aimed closer still (17.0m) and lost 2-14.
+                    // (Vs quartz 2f0b341, 32 games at 25000, base 9 wins:
+                    // 0.25 1, 0.5 7, 1.0 7 — real damage a round 6.59 /
+                    // 7.02 / 7.00 (0.75) / 6.99, though half the lead
+                    // landed nearer him beyond 200m.)
                     let share = knob(view.team, "T_LEAD_SHARE", 0.75);
                     let lead = (if yaw_lead { en.forecast(ahead, turn_t) } else { vel * ahead } * share).clamp_length_max(allowed);
                     let aim = s.pos + lead;
@@ -303,7 +334,10 @@ impl Company {
                 Some((e, p, dmg)) => {
                     // (`T_TRACKED` 0: never the engine's tracked lay — on the
                     // round trace against quartz it missed by more than our
-                    // point lead at 150-350m: 21.0m vs 18.2, 30.8 vs 24.8.)
+                    // point lead at 150-350m: 21.0m vs 18.2, 30.8 vs 24.8.
+                    // Vs 2f0b341 it still missed by more, 19.9m vs 14.1
+                    // inside 175m, but going without lost: 9-23 -> 8-24
+                    // (25000), 13-19 -> 5-27 (26000).)
                     let tracked = knob(view.team, "T_TRACKED", 1.0) > 0.0 && h.track == Some(e) && h.seen_area >= acfg::FIRE && h.tracked >= 1.2;
                     let fire = dmg >= knob(view.team, "T_MIN_DMG", MIN_DMG);
                     if h.cooldown <= 0.0 {
