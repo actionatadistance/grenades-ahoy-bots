@@ -5,23 +5,33 @@ else here is the judge's to rule on (see [RULINGS.md](RULINGS.md)).
 
 ## Your bot
 
-- One folder, `bots/<name>/`: your Rust sources under `src/` (the module root
-  is `src/mod.rs`) and a `bot.toml`:
+- One folder, `bots/<name>/`, and a `bot.toml`:
   ```toml
-  name = "mybot"                  # lowercase; the module name
+  name = "mybot"                  # lowercase
   author = "Your name"
-  ctor = "mybot::MyBot::new()"    # how the league builds one
   owners = ["your-github-login"]  # who may change this folder
+  # An SDK bot (a crate on sdk/):
+  sdk = true
+  ctor = "MyBot"                  # the bot type, made with Default
+  # An engine bot (a module of the engine) instead:
+  # ctor = "mybot::MyBot::new()"
   ```
-- Implement `Brain` ([api/brain.rs](api/brain.rs)) for **all six modes**. A
-  mode you don't implement just gets no orders and loses.
+- An **SDK bot** is a crate: `Cargo.toml` (a library, `crate-type =
+  ["cdylib", "rlib"]`, depending only on `ga-bot = { path = "../../sdk" }` —
+  no build scripts, proc-macros, features or patches) and `src/`. It
+  implements `ga_bot::Bot`.
+- An **engine bot** is a module: your Rust sources under `src/` (the module
+  root is `src/mod.rs`), implementing `Brain` ([api/brain.rs](api/brain.rs)).
+- Play **all six modes**. A mode you don't implement just gets no orders
+  and loses.
 - A PR changes only your own folder. One bot per author; no sock puppets.
 
 ## Fair play
 
-- Use only what your view hands you. You may call the engine's pure helpers
-  (pathfinding, terrain and block queries, ballistic solves, line of sight
-  over the static world) and its constants.
+- Use only what your view hands you. You may ask the world about the ground
+  (the SDK's `World`; for an engine bot, the engine's pure helpers:
+  pathfinding, terrain and block queries, ballistic solves, line of sight)
+  and use the game's constants.
 - No `unsafe`, no global mutable state (`static mut`, `thread_local!`,
   interior-mutable statics), no `std::fs`, `std::net`, `std::process`,
   `std::thread`, `std::time`. Environment variables are always unset in the

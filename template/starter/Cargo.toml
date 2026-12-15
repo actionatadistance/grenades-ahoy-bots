@@ -1,0 +1,16 @@
+[package]
+name = "starter"
+version = "0.1.0"
+edition = "2021"
+
+# cdylib: the .wasm you test with; rlib: the league compiles the same crate
+# into the engine.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+# The SDK, from this repo. A league bot may depend on nothing else.
+ga-bot = { path = "../../sdk" }
+
+[profile.release]
+opt-level = 3

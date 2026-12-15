@@ -1,0 +1,6 @@
+name = "starter"
+author = "Your Name"
+sdk = true
+# The bot type, constructed with Default.
+ctor = "Starter"
+owners = ["your-github-login"]
