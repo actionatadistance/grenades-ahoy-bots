@@ -701,7 +701,20 @@ pub fn think(
         // none of theirs inside the touch circle, and on the KOTH siege
         // trace the holder's flag stood uncovered for seconds while our
         // nearest divers dodged 12-14m out.
-        let dash_r = if contender { super::knob(view.team, "K_ATT_DASH", 15.0) } else { super::knob(view.team, "DASH_R", 0.0) };
+        // (`AS_DASH`: an assault attacker's. Before quartz's first flag
+        // fell on the trace, its defence lost 163 men within 25m of it
+        // and ours averaged 0.1 men inside 10m: the flag stood cleared
+        // between its 16s waves with nobody of ours near enough to touch.
+        // Our attack vs its new defence (7716259), 16 seeds a set: won
+        // 10 -> 15 (flags 117 -> 127, seeds 25000) and 8 -> 14 (112 ->
+        // 123, 26000); 10m 13, 25m 10 — a longer run is a dead runner.)
+        let dash_r = if contender {
+            super::knob(view.team, "K_ATT_DASH", 15.0)
+        } else if asx.is_some() && view.team == 0 {
+            super::knob(view.team, "AS_DASH", 15.0)
+        } else {
+            super::knob(view.team, "DASH_R", 0.0)
+        };
         let on_flag = on_flag
             || matches!(order, Order::Push { to, dive: true } if Vec2::new(to.x - pos.x, to.z - pos.z).length() < dash_r
                 && objectives.iter().any(|o| Vec2::new(o.x - to.x, o.z - to.z).length() < 3.0)
